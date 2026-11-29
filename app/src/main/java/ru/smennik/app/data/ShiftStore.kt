@@ -10,6 +10,8 @@ import ru.smennik.app.domain.Person
 import ru.smennik.app.domain.Workplace
 import ru.smennik.app.domain.CustomCycle
 import ru.smennik.app.domain.WorkSession
+import ru.smennik.app.domain.SessionPayRules
+import ru.smennik.app.domain.sessionPayRules
 import ru.smennik.app.domain.WorkBreak
 import ru.smennik.app.domain.validateBreaks
 import ru.smennik.app.domain.WagePayment
@@ -23,7 +25,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 /** Additive migrations: existing shifts and manual overrides are never erased. */
-class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", null, 8) {
+class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", null, 9) {
     private fun createPeople(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS persons (
             id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -157,10 +159,11 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
         db.execSQL("ALTER TABLE work_sessions ADD COLUMN workplace_id INTEGER NOT NULL DEFAULT 1")
         db.execSQL("ALTER TABLE wage_payments ADD COLUMN workplace_id INTEGER NOT NULL DEFAULT 1")
         createBreaksTable(db)
+        addSessionPayRuleColumns(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        require(oldVersion in 1..7 && newVersion == 8) {
+        require(oldVersion in 1..8 && newVersion == 9) {
             "Нет безопасной миграции SQLite с $oldVersion на $newVersion"
         }
         if (oldVersion < 2) {
@@ -182,8 +185,33 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
         createBreaksTable(db)
         createPeople(db)
         // On v1-v3, createWorkplaces() already created person_id.
-        if (oldVersion >= 4)
+        if (oldVersion in 4..7)
             db.execSQL("ALTER TABLE workplaces ADD COLUMN person_id INTEGER NOT NULL DEFAULT 1")
+        addSessionPayRuleColumns(db)
+    }
+
+    private fun addSessionPayRuleColumns(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE work_sessions ADD COLUMN snap_night INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE work_sessions ADD COLUMN snap_overtime INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE work_sessions ADD COLUMN snap_after INTEGER NOT NULL DEFAULT 480")
+        // Historic rules were not stored before v9. Freeze the current legacy values.
+        db.execSQL("""UPDATE work_sessions SET
+            snap_night=COALESCE((SELECT night_bonus_percent FROM workplaces WHERE id=work_sessions.workplace_id),0),
+            snap_overtime=COALESCE((SELECT overtime_bonus_percent FROM workplaces WHERE id=work_sessions.workplace_id),0),
+            snap_after=COALESCE((SELECT overtime_after_minutes FROM workplaces WHERE id=work_sessions.workplace_id),480)""")
+    }
+
+    private fun readSessionPayRules(db: SQLiteDatabase, workplaceId: Long): SessionPayRules =
+        db.query("workplaces", arrayOf("night_bonus_percent","overtime_bonus_percent","overtime_after_minutes"),
+            "id=?", arrayOf(workplaceId.toString()), null, null, null).use { c ->
+            check(c.moveToFirst()) { "Место работы не найдено." }
+            SessionPayRules(c.getInt(0), c.getInt(1), c.getInt(2))
+        }
+
+    private fun ContentValues.putSessionPayRules(rules: SessionPayRules) {
+        put("snap_night",rules.nightBonusPercent)
+        put("snap_overtime",rules.overtimeBonusPercent)
+        put("snap_after",rules.overtimeAfterMinutes)
     }
 
     fun workplaces(): List<Workplace> {
@@ -293,6 +321,7 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
                 putNull("pause_started_ms")
                 put("total_paused_ms",unpaid+legacyMinutes*60_000L)
                 put("hourly_kopecks",hourlyKopecks)
+                putSessionPayRules(readSessionPayRules(db,workplaceId))
             })
             insertBreaks(db,id,breaks)
             db.setTransactionSuccessful()
@@ -346,7 +375,7 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
         val result = mutableListOf<WorkSession>()
         readableDatabase.query(
             "work_sessions",
-            arrayOf("id", "shift_date", "started_ms", "ended_ms", "pause_started_ms", "total_paused_ms", "hourly_kopecks", "workplace_id"),
+            arrayOf("id", "shift_date", "started_ms", "ended_ms", "pause_started_ms", "total_paused_ms", "hourly_kopecks", "workplace_id", "snap_night", "snap_overtime", "snap_after"),
             null, null, null, null, "started_ms DESC"
         ).use { c ->
             while (c.moveToNext()) result += WorkSession(
@@ -357,7 +386,8 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
                 pauseStartedMs = if (c.isNull(4)) null else c.getLong(4),
                 totalPausedMs = c.getLong(5),
                 hourlyKopecks = c.getLong(6),
-                workplaceId = c.getLong(7)
+                workplaceId = c.getLong(7),
+                payRules = SessionPayRules(c.getInt(8), c.getInt(9), c.getInt(10))
             )
         }
         if (result.isEmpty()) return result
@@ -410,6 +440,7 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
                 put("workplace_id", workplaceId)
                 put("started_ms", nowMs)
                 put("hourly_kopecks", rate)
+                putSessionPayRules(readSessionPayRules(db,workplaceId))
             })
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
@@ -462,6 +493,7 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
                 put("workplace_id",shift.workplaceId)
                 put("started_ms",startMs)
                 put("hourly_kopecks",shift.hourlyKopecks)
+                putSessionPayRules(readSessionPayRules(db,shift.workplaceId))
             })
             db.setTransactionSuccessful()
             return true
@@ -570,6 +602,7 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
                     if (item.pauseStartedMs == null) putNull("pause_started_ms") else put("pause_started_ms", item.pauseStartedMs)
                     put("total_paused_ms", item.totalPausedMs)
                     put("hourly_kopecks", item.hourlyKopecks)
+                    putSessionPayRules(item.payRules ?: readSessionPayRules(db,item.workplaceId))
                 })
                 insertBreaks(db,sessionId,item.breaks)
             }
