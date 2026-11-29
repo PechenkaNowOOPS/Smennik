@@ -65,6 +65,7 @@ internal fun FinanceScreen(
     onPayment: (LocalDate, Long, PaymentType, YearMonth?) -> Unit,
     onRemovePayment: (Long) -> Unit,
     onUpdateRules: suspend (Int, Int, Int) -> Result<Unit>,
+    onAddTariff: suspend (TariffVersion) -> Result<Unit>,
     onUpdateGoal: suspend (Long) -> Result<Unit>
 ) {
     var month by remember { mutableStateOf(YearMonth.now()) }
@@ -72,10 +73,11 @@ internal fun FinanceScreen(
     var rulesDialog by remember { mutableStateOf(false) }
     var goalDialog by remember { mutableStateOf(false) }
     var scenarioDialog by remember { mutableStateOf(false) }
+    var tariffDialog by remember { mutableStateOf(false) }
     var removeDialog by remember { mutableStateOf<WagePayment?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(sessions) { while (true) { now = System.currentTimeMillis(); delay(60_000L) } }
-    val planned = monthlySummary(shifts, month)
+    val planned = tariffMonthSummary(shifts, month, listOf(workplace))
     val projection = projectIncome(shifts, sessions, payments, workplace, month, now)
     val actual = projection.actual
     val monthPayments = payments.filter { it.period == month }
@@ -111,6 +113,7 @@ internal fun FinanceScreen(
         if (projection.missedShifts + projection.dueShifts > 0) Text(
             "Не включены неучтённые смены: прошедшие ${projection.missedShifts}, текущие ${projection.dueShifts}. Внесите факт в графике.",
             color = Color(0xFFFFC47A), fontSize = 12.sp)
+        TariffSummary(workplace, month, isBusy) { tariffDialog = true }
         OutlinedButton(onClick = { scenarioDialog = true }, modifier = Modifier.fillMaxWidth()) {
             Text("Калькулятор зарплаты")
         }
@@ -177,6 +180,7 @@ internal fun FinanceScreen(
         }
         Spacer(Modifier.height(16.dp))
     }
+    if (tariffDialog) TariffEditor(workplace, onAddTariff) { tariffDialog = false }
     if (scenarioDialog) PayScenarioDialog(workplace, month, planned.hours.toLong() * 60L + planned.remainderMinutes, planned.shifts) { scenarioDialog = false }
     if (goalDialog) {
         MonthlyGoalDialog(
@@ -289,7 +293,7 @@ internal fun StatisticsScreen(
             )
         }
     }
-    val plan = monthlySummary(shifts, month)
+    val plan = tariffMonthSummary(shifts, month, listOf(workplace))
     val actual = actualMonthSummary(sessions, payments, month, System.currentTimeMillis(), workplace)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
