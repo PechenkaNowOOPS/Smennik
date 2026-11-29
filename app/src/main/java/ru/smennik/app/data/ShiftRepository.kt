@@ -29,6 +29,7 @@ internal interface ShiftRepository : Closeable {
     fun addPerson(name: String): Unit
     fun renamePerson(id: Long, name: String): Unit
     fun addWorkplace(name: String, rate: Long, personId: Long): Unit
+    fun addTariff(id: Long, tariff: TariffVersion)
     fun updatePayRules(id: Long, nightPercent: Int, overtimePercent: Int, afterMinutes: Int): Unit
     fun updateMonthlyGoal(id: Long, goalKopecks: Long): Unit
     fun applyBulkPlan(plan: BulkPlan): Unit
@@ -72,6 +73,7 @@ internal class SqliteShiftRepository(context: Context) : ShiftRepository {
     override fun addPerson(name: String): Unit { store.addPerson(name) }
     override fun renamePerson(id: Long, name: String): Unit { store.renamePerson(id, name) }
     override fun addWorkplace(name: String, rate: Long, personId: Long): Unit { store.addWorkplace(name, rate, personId) }
+    override fun addTariff(id: Long, tariff: TariffVersion) { store.addTariff(id, tariff) }
     override fun updatePayRules(id: Long, nightPercent: Int, overtimePercent: Int, afterMinutes: Int): Unit { store.updatePayRules(id, nightPercent, overtimePercent, afterMinutes) }
     override fun updateMonthlyGoal(id: Long, goalKopecks: Long): Unit { store.updateMonthlyGoal(id, goalKopecks) }
     override fun applyBulkPlan(plan: BulkPlan): Unit { store.applyBulkPlan(plan) }
