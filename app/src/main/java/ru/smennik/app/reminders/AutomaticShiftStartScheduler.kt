@@ -26,6 +26,18 @@ object AutomaticShiftStartScheduler {
     const val REFRESH_ACTION = "ru.smennik.app.AUTO_START_REFRESH"
     private const val PREFS = "smennik_auto_start"
     private const val SCHEDULED = "scheduled_dates"
+    private const val ENABLED = "enabled"
+
+    fun enabled(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getBoolean(ENABLED, true)
+
+    fun configure(context: Context, value: Boolean) {
+        val app = context.applicationContext
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, value).apply()
+        val shifts = ShiftStore(app).use { it.all() }
+        sync(app, shifts)
+        if (value) catchUp(app)
+    }
 
     private fun intent(context: Context, token: String): Intent =
         Intent(context, ReminderReceiver::class.java)
@@ -48,6 +60,10 @@ object AutomaticShiftStartScheduler {
             Intent(app,ReminderReceiver::class.java).setAction(REFRESH_ACTION),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         manager.cancel(refresh)
+        if (!enabled(app)) {
+            prefs.edit().remove(SCHEDULED).apply()
+            return
+        }
         val now = System.currentTimeMillis()
         manager.setInexactRepeating(AlarmManager.RTC_WAKEUP,
             now + AlarmManager.INTERVAL_DAY,AlarmManager.INTERVAL_DAY,refresh)
@@ -72,10 +88,11 @@ object AutomaticShiftStartScheduler {
     /** One atomic start per scheduled shift; never restart a manually finished session. */
     fun catchUp(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
         val app = context.applicationContext
+        if (!enabled(app)) return false
         val zone = ZoneId.systemDefault()
         val didStart = ShiftStore(app).use { store ->
             val candidates = automaticStartCandidates(store.all(),store.allSessions(),nowMs,zone)
-            candidates.count { store.startScheduledSessionIfDue(it,nowMs,zone) } > 0
+            candidates.count { enabled(app) && store.startScheduledSessionIfDue(it,nowMs,zone) } > 0
         }
         if (didStart) {
             runCatching { WorkdayNotifications.sync(app) }
