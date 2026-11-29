@@ -100,7 +100,7 @@ internal fun TodayScreen(
     var finishCandidate by remember { mutableStateOf<Long?>(null) }
     var editingActual by remember { mutableStateOf<Long?>(null) }
     var manualDate by remember { mutableStateOf<LocalDate?>(null) }
-    val summary = monthlySummary(shifts, YearMonth.from(today))
+    val summary = tariffMonthSummary(shifts, YearMonth.from(today), listOf(workplace))
     val actualSummary = actualMonthSummary(sessions, payments, YearMonth.from(today),
         nowMs,workplace)
     val notificationContext = LocalContext.current
@@ -153,7 +153,7 @@ internal fun TodayScreen(
                             fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
                         val minutes = completed.workedMinutes(nowMs)
                         Text("Отработано: ${minutes / 60} ч ${minutes % 60} мин", color = textMuted)
-                        Text("Сумма по ставке смены; доплаты и выплаты — в доходах.", color = textMuted, fontSize = 12.sp)
+                        Text("Основное начисление по тарифу; доплаты и выплаты — в доходах.", color = textMuted, fontSize = 12.sp)
                         OutlinedButton(onClick = { editingActual = completed.id },
                             enabled = !isBusy, modifier = Modifier.fillMaxWidth()) { Text("Проверить и исправить время") }
                     } else if (workday.phase == WorkdayPhase.MISSED) {
@@ -362,7 +362,7 @@ internal fun TodayScreen(
                 Spacer(Modifier.height(10.dp))
                 Text(
                     when {
-                        currentShift != null -> "${currentShift.durationMinutes / 60} ч ${currentShift.durationMinutes % 60} мин · прогноз ${rubles(currentShift.projectedKopecks)}"
+                        currentShift != null -> "${currentShift.durationMinutes / 60} ч ${currentShift.durationMinutes % 60} мин · прогноз ${rubles(currentShift.projectedWithTariff(workplace))}"
                         nextShift != null -> "Следующая смена ${nextShift.date.format(dayFormatter)}"
                         else -> "Добавь смену или создай рабочий график"
                     }, color = textMuted
@@ -451,7 +451,7 @@ internal fun TodayScreen(
                         Text("${displayTime(shift.startMinutes)} — ${displayTime(shift.endMinutes)}",
                             color = textMuted, fontSize = 13.sp)
                     }
-                    Text(rubles(shift.projectedKopecks), color = accentBlue, fontWeight = FontWeight.Bold)
+                    Text(rubles(shift.projectedWithTariff(workplace)), color = accentBlue, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -469,7 +469,7 @@ internal fun TodayScreen(
             val minutes = session.workedMinutes(nowMs)
             AlertDialog(onDismissRequest = { finishCandidate = null },
                 title = { Text("Завершить смену?") },
-                text = { Text("Отработано: ${minutes / 60} ч ${minutes % 60} мин. По ставке смены: ${rubles(session.earnedKopecks(nowMs))}. Проверьте фактическое время; после завершения его можно исправить.") },
+                text = { Text("Отработано: ${minutes / 60} ч ${minutes % 60} мин. Основное начисление после завершения: ${rubles(session.earnedKopecks(nowMs) + session.fixedPayKopecks)}. Проверьте фактическое время; после завершения его можно исправить.") },
                 confirmButton = { Button(enabled = !isBusy, onClick = {
                     finishCandidate = null
                     onFinishWork(id)
