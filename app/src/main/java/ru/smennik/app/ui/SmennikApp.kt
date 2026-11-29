@@ -278,6 +278,9 @@ fun SmennikApp(
                         workplace = selectedWorkplace,
                         automaticStartEnabled = automaticStartEnabled,
                         onEditActual = onEditDetailedSession,
+                        onAddActual = { start, end, rate, breaks, legacy ->
+                            onAddHistoricalSession(selectedId, start, end, rate, breaks, legacy)
+                        },
                         activeElsewhere = personSessions.any { it.isRunning && it.workplaceId != selectedId },
                         onStartWork = { date, rate ->
                             launchOperation { onStartWork(date, rate, selectedId) }
