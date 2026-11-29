@@ -111,21 +111,19 @@ fun SmennikApp(
     }
     var selectedWorkplaceId by rememberSaveable { mutableLongStateOf(1L) }
     var editingWorkplaceId by remember { mutableLongStateOf(1L) }
-    val selectedPerson = state.persons.firstOrNull { it.id == selectedPersonId }
-        ?: state.persons.firstOrNull()
-        ?: Person(1L,"Я")
-    val personWorkplaces = state.workplaces.filter { it.personId == selectedPerson.id }
-    val personJobIds = personWorkplaces.map { it.id }.toSet()
-    val selectedWorkplace = personWorkplaces.firstOrNull { it.id == selectedWorkplaceId }
-        ?: personWorkplaces.firstOrNull()
-        ?: Workplace(1L, "Основная работа")
-    val selectedId = resolveWorkplaceId(selectedWorkplaceId, selectedWorkplace.id, route)
-    val personShifts = state.shifts.filter { it.workplaceId in personJobIds }
-    val personSessions = state.sessions.filter { it.workplaceId in personJobIds }
-    val personPayments = state.payments.filter { it.workplaceId in personJobIds }
-    val shiftsOfJob = personShifts.filter { selectedId == 0L || it.workplaceId == selectedId }
-    val sessionsOfJob = personSessions.filter { selectedId == 0L || it.workplaceId == selectedId }
-    val paymentsOfJob = personPayments.filter { selectedId == 0L || it.workplaceId == selectedId }
+    val workspace = remember(state, selectedPersonId, selectedWorkplaceId, route) {
+        projectWorkspace(state, selectedPersonId, selectedWorkplaceId, route)
+    }
+    val selectedPerson = workspace.selectedPerson
+    val personWorkplaces = workspace.personWorkplaces
+    val selectedWorkplace = workspace.selectedWorkplace
+    val selectedId = workspace.selectedId
+    val personShifts = workspace.personShifts
+    val personSessions = workspace.personSessions
+    val personPayments = workspace.personPayments
+    val shiftsOfJob = workspace.shiftsOfJob
+    val sessionsOfJob = workspace.sessionsOfJob
+    val paymentsOfJob = workspace.paymentsOfJob
     // If the application stays open across the scheduled start time, refresh
     // the persisted timer immediately instead of relying on a background alarm.
     LaunchedEffect(state.shifts, state.sessions, state.isLoading, state.loadingError) {
