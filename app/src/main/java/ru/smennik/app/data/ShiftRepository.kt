@@ -3,6 +3,7 @@ package ru.smennik.app.data
 import android.content.Context
 import ru.smennik.app.domain.*
 import java.time.LocalDate
+import java.time.YearMonth
 import java.io.Closeable
 
 /**
@@ -19,7 +20,7 @@ internal interface ShiftRepository : Closeable {
     fun startSession(date: LocalDate, rate: Long, nowMs: Long, workplaceId: Long): Unit
     fun togglePause(id: Long, nowMs: Long): Unit
     fun finishSession(id: Long, nowMs: Long): Unit
-    fun addPayment(date: LocalDate, amount: Long, type: PaymentType, workplaceId: Long): Unit
+    fun addPayment(date: LocalDate, amount: Long, type: PaymentType, workplaceId: Long, accountingMonth: YearMonth?): Unit
     fun removePayment(id: Long): Unit
     fun editFinishedSession(id: Long, startMs: Long, endMs: Long, breakMinutes: Int): Unit
     fun addManualSession(workplaceId: Long, startedMs: Long, endedMs: Long, hourlyKopecks: Long, breaks: List<WorkBreak>, legacyMinutes: Int): Unit
@@ -62,7 +63,7 @@ internal class SqliteShiftRepository(context: Context) : ShiftRepository {
     override fun startSession(date: LocalDate, rate: Long, nowMs: Long, workplaceId: Long): Unit { store.startSession(date, rate, nowMs, workplaceId) }
     override fun togglePause(id: Long, nowMs: Long): Unit { store.togglePause(id, nowMs) }
     override fun finishSession(id: Long, nowMs: Long): Unit { store.finishSession(id, nowMs) }
-    override fun addPayment(date: LocalDate, amount: Long, type: PaymentType, workplaceId: Long): Unit { store.addPayment(date, amount, type, workplaceId) }
+    override fun addPayment(date: LocalDate, amount: Long, type: PaymentType, workplaceId: Long, accountingMonth: YearMonth?): Unit { store.addPayment(date, amount, type, workplaceId, accountingMonth) }
     override fun removePayment(id: Long): Unit { store.removePayment(id) }
     override fun editFinishedSession(id: Long, startMs: Long, endMs: Long, breakMinutes: Int): Unit { store.editFinishedSession(id, startMs, endMs, breakMinutes) }
     override fun addManualSession(workplaceId: Long, startedMs: Long, endedMs: Long, hourlyKopecks: Long, breaks: List<WorkBreak>, legacyMinutes: Int): Unit { store.addManualSession(workplaceId, startedMs, endedMs, hourlyKopecks, breaks, legacyMinutes) }
