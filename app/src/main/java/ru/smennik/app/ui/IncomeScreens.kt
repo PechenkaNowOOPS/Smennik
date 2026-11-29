@@ -109,7 +109,7 @@ internal fun FinanceScreen(
         }
         MoneyCard("Плановый доход", rubles(planned.projectedKopecks))
         MoneyCard("Прогноз до конца месяца", rubles(projection.forecastKopecks), highlighted = true,
-            hint = "Начислено + ${projection.futureShifts} будущих смен (${rubles(projection.futureBaseKopecks)}) + остаток текущей смены (${rubles(projection.activeRemainingKopecks)}). Будущие доплаты и перерывы не прогнозируются.")
+            hint = "Начислено + ${projection.futureShifts} будущих смен (${rubles(projection.futureBaseKopecks)}) + остаток текущей смены (${rubles(projection.activeRemainingKopecks)}) + остаток оклада (${rubles(projection.futureSalaryKopecks)}). Будущие доплаты и перерывы не прогнозируются.")
         if (projection.missedShifts + projection.dueShifts > 0) Text(
             "Не включены неучтённые смены: прошедшие ${projection.missedShifts}, текущие ${projection.dueShifts}. Внесите факт в графике.",
             color = Color(0xFFFFC47A), fontSize = 12.sp)
@@ -138,7 +138,9 @@ internal fun FinanceScreen(
                 color = accentBlue)
         }
         Text("Из чего складывается доход", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        MoneyCard("Основное начисление", rubles(actual.baseKopecks))
+        MoneyCard("Почасовая и за смены", rubles(actual.baseKopecks - actual.salaryKopecks))
+        if (actual.salaryKopecks > 0L || workplace.tariffs.any { it.salaryKopecks > 0L })
+            MoneyCard("Оклад за прошедшие дни", rubles(actual.salaryKopecks), hint = "Оценка по календарным дням действия тарифа.")
         MoneyCard("Ночные часы (22:00–06:00)", rubles(actual.nightBonusKopecks),
             hint = "${actual.nightMinutes} мин · правила каждой смены")
         MoneyCard("Переработка", rubles(actual.overtimeBonusKopecks),
@@ -309,7 +311,8 @@ internal fun StatisticsScreen(
         if (actual.activeSessions > 0) MoneyCard("Идёт сейчас", "${actual.activeSessions}")
         Text("Заработок", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
         MoneyCard("План", rubles(plan.projectedKopecks))
-        MoneyCard("Основная ставка", rubles(actual.baseKopecks))
+        MoneyCard("Почасовая и за смены", rubles(actual.baseKopecks - actual.salaryKopecks))
+        if (actual.salaryKopecks > 0L) MoneyCard("Оклад", rubles(actual.salaryKopecks))
         MoneyCard("Ночные доплаты", rubles(actual.nightBonusKopecks))
         MoneyCard("Переработки", rubles(actual.overtimeBonusKopecks))
         MoneyCard("Премии", rubles(actual.manualBonusesKopecks))
