@@ -27,6 +27,7 @@ object MonthlyCsv {
         result.append(row("Показатель","Сумма, ₽"))
         fun money(value: Long) = "%d,%02d".format(value / 100, kotlin.math.abs(value % 100))
         result.append(row("Основное начисление",money(actual.baseKopecks)))
+        result.append(row("В том числе оклад (оценка)",money(actual.salaryKopecks)))
         result.append(row("Ночная надбавка",money(actual.nightBonusKopecks)))
         result.append(row("Переработка",money(actual.overtimeBonusKopecks)))
         result.append(row("Премии",money(actual.manualBonusesKopecks)))
