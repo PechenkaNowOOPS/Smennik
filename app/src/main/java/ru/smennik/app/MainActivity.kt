@@ -37,6 +37,7 @@ class MainActivity : ComponentActivity() {
                 onAddPerson = model::addPerson,
                 onRenamePerson = model::renamePerson,
                 onUpdatePayRules = model::updatePayRules,
+                onAddTariff = model::addTariff,
                 onUpdateMonthlyGoal = model::updateMonthlyGoal,
                 onExportBackup = model::exportBackup,
                 onImportBackup = model::importBackup,
