@@ -22,6 +22,7 @@ import ru.smennik.app.domain.Workplace
 import ru.smennik.app.domain.WorkSession
 import ru.smennik.app.domain.WorkBreak
 import ru.smennik.app.domain.WagePayment
+import ru.smennik.app.domain.TariffVersion
 import ru.smennik.app.domain.PaymentType
 import ru.smennik.app.domain.WorkPattern
 import ru.smennik.app.domain.WorkShift
@@ -177,6 +178,8 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun addWorkplace(name: String, hourlyKopecks: Long, personId: Long): Result<Unit> =
         mutate { repository.addWorkplace(name, hourlyKopecks,personId) }
+
+    suspend fun addTariff(id: Long, tariff: TariffVersion): Result<Unit> = mutate { repository.addTariff(id, tariff) }
 
     suspend fun updatePayRules(id: Long, nightPercent: Int, overtimePercent: Int,
                                overtimeAfterMinutes: Int): Result<Unit> =
