@@ -111,7 +111,7 @@ object ShiftReminders {
             }
         }
         prefs.edit().putStringSet(SCHEDULED, ids).apply()
-        // Clock-driven timers are always enabled, unlike optional notifications.
+        // Automatic timers are independently configurable from optional notifications.
         AutomaticShiftStartScheduler.sync(app,shifts)
     }
 
