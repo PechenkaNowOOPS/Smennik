@@ -74,6 +74,7 @@ internal fun FinanceScreen(
     var goalDialog by remember { mutableStateOf(false) }
     var scenarioDialog by remember { mutableStateOf(false) }
     var tariffDialog by remember { mutableStateOf(false) }
+    var rangeDialog by remember { mutableStateOf(false) }
     var removeDialog by remember { mutableStateOf<WagePayment?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(sessions) { while (true) { now = System.currentTimeMillis(); delay(60_000L) } }
@@ -113,6 +114,7 @@ internal fun FinanceScreen(
         if (projection.missedShifts + projection.dueShifts > 0) Text(
             "Не включены неучтённые смены: прошедшие ${projection.missedShifts}, текущие ${projection.dueShifts}. Внесите факт в графике.",
             color = Color(0xFFFFC47A), fontSize = 12.sp)
+        OutlinedButton(onClick = { rangeDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("Отчёт за произвольный период") }
         TariffSummary(workplace, month, isBusy) { tariffDialog = true }
         OutlinedButton(onClick = { scenarioDialog = true }, modifier = Modifier.fillMaxWidth()) {
             Text("Калькулятор зарплаты")
@@ -182,6 +184,7 @@ internal fun FinanceScreen(
         }
         Spacer(Modifier.height(16.dp))
     }
+    if (rangeDialog) RangeIncomeDialog(workplace, sessions, payments, month) { rangeDialog = false }
     if (tariffDialog) TariffEditor(workplace, onAddTariff) { tariffDialog = false }
     if (scenarioDialog) PayScenarioDialog(workplace, month, planned.hours.toLong() * 60L + planned.remainderMinutes, planned.shifts) { scenarioDialog = false }
     if (goalDialog) {
