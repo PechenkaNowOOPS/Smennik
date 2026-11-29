@@ -86,3 +86,33 @@ internal fun plannedPayDate(month: YearMonth, day: Int): LocalDate {
     require(day in 1..31)
     return month.atDay(day.coerceAtMost(month.lengthOfMonth()))
 }
+
+/** Arbitrary date-range report. Payments use cash dates; period allocations
+ * remain monthly and are deliberately not mixed into this report's earnings.
+ */
+internal data class RangeIncome(
+    val workedMinutes: Long,
+    val shiftKopecks: Long,
+    val salaryKopecks: Long,
+    val cashReceivedKopecks: Long,
+    val cashOperations: Int
+) {
+    val estimatedEarnedKopecks: Long get() = shiftKopecks + salaryKopecks
+}
+
+internal fun incomeForRange(sessions: List<WorkSession>, payments: List<WagePayment>, job: Workplace,
+    from: LocalDate, through: LocalDate, nowMs: Long,
+    zone: ZoneId = ZoneId.systemDefault()): RangeIncome {
+    require(!through.isBefore(from) && java.time.temporal.ChronoUnit.DAYS.between(from,through) <= 366L)
+    val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+    val records = sessions.filter { it.workplaceId == job.id && it.date in from..through }
+    val total = records.groupBy { YearMonth.from(it.date) }.values.sumOf { group ->
+        actualMonthSummary(group, emptyList(), YearMonth.from(group.first().date), nowMs, job,
+            zone, includeSalary = false).earnedKopecks
+    }
+    val cash = payments.filter { it.workplaceId == job.id && it.date in from..through &&
+        (it.type == PaymentType.ADVANCE || it.type == PaymentType.SALARY) }
+    return RangeIncome(records.sumOf { it.workedMinutes(nowMs) }, total,
+        salaryForPeriod(job, from, minOf(through,today.minusDays(1))),
+        cash.sumOf { it.amountKopecks }, cash.size)
+}
