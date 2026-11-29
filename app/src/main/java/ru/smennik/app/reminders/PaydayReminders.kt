@@ -28,6 +28,9 @@ object PaydayReminders {
         prefs(context).edit().putBoolean("enabled",value).apply()
         sync(context)
     }
+    @Synchronized fun resetDeliveryHistory(context: Context) {
+        prefs(context).edit().remove("sent").apply()
+    }
     private fun pending(context: Context, token: String, flags: Int): PendingIntent? =
         PendingIntent.getBroadcast(context,0,Intent(context,ReminderReceiver::class.java)
             .setAction(FIRE).setData(Uri.parse("smennik://payday/$token")),flags or PendingIntent.FLAG_IMMUTABLE)
