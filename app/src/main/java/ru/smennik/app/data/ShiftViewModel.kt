@@ -275,6 +275,7 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
                 withContext(Dispatchers.IO) {
                     repository.replaceAllSnapshot(restored)
                     AutomaticShiftStartScheduler.resetPersonOverrides(getApplication<Application>().applicationContext)
+                    ru.smennik.app.reminders.PaydayReminders.resetDeliveryHistory(getApplication<Application>().applicationContext)
                     repository.snapshot()
                 }
             }
