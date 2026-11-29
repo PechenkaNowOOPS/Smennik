@@ -100,6 +100,7 @@ internal fun PremiumNavIcon(index: Int, tint: Color) {
 
 @Composable
 internal fun PremiumSettingsScreen(isBusy: Boolean, automaticStartEnabled: Boolean,
+    paydayEnabled: Boolean, onPaydayChange: (Boolean) -> Unit,
     person: Person, jobs: List<Workplace>, onAddPerson: () -> Unit, onRenamePerson: () -> Unit,
     onAddJob: () -> Unit, onOpenJob: (Long) -> Unit,
     onAutomaticStartChange: (Boolean) -> Unit, onReminders: () -> Unit, onExport: () -> Unit,
@@ -138,6 +139,15 @@ internal fun PremiumSettingsScreen(isBusy: Boolean, automaticStartEnabled: Boole
                 Text("Напоминания о сменах", fontSize = 18.sp)
                 Text("Виджеты ближайшей смены и заработка доступны в меню рабочего стола Android.", color = textMuted)
                 OutlinedButton(onClick = onReminders, modifier = Modifier.fillMaxWidth()) { Text("Настроить") }
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = surface)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Зарплатные дни", modifier = Modifier.weight(1f), fontSize = 18.sp)
+                    Switch(checked = paydayEnabled, onCheckedChange = onPaydayChange, enabled = !isBusy)
+                }
+                Text("Для всех профилей: напоминания об авансе и зарплате около 09:00 по местному времени. Android может задерживать уведомления. Выплаты записываются вручную.", color = textMuted, fontSize = 13.sp)
             }
         }
         Text("Хранилище", color = textMuted, fontSize = 13.sp)
