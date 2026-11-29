@@ -64,10 +64,10 @@ object MonthlyCsv {
             }
         result.append(row(""))
         result.append(row("ОПЕРАЦИИ"))
-        result.append(row("Дата","Тип","Сумма, ₽"))
-        payments.asSequence().filter { YearMonth.from(it.date) == month }
+        result.append(row("Дата операции","Расчётный месяц","Тип","Сумма, ₽"))
+        payments.asSequence().filter { it.period == month }
             .sortedBy { it.date }.forEach { p ->
-                result.append(row(p.date.toString(),p.type.name,money(p.amountKopecks)))
+                result.append(row(p.date.toString(),p.period.toString(),p.type.name,money(p.amountKopecks)))
             }
         return result.toString()
     }
