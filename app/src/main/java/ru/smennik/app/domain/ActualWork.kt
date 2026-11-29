@@ -33,11 +33,14 @@ fun validateBreaks(startMs: Long, endMs: Long, breaks: List<WorkBreak>) {
 data class SessionPayRules(
     val nightBonusPercent: Int,
     val overtimeBonusPercent: Int,
-    val overtimeAfterMinutes: Int
+    val overtimeAfterMinutes: Int,
+    val hourlyEnabled: Boolean = true,
+    val fixedKopecks: Long = 0L
 ) {
     init {
         require(nightBonusPercent in 0..200 && overtimeBonusPercent in 0..200)
         require(overtimeAfterMinutes in 60..1440)
+        require(fixedKopecks in 0..10_000_000_000L)
     }
 }
 fun Workplace.sessionPayRules() = SessionPayRules(nightBonusPercent, overtimeBonusPercent, overtimeAfterMinutes)
@@ -75,7 +78,10 @@ data class WorkSession(
         return ((elapsed - totalPausedMs - openPause).coerceAtLeast(0)) / 60_000
     }
 
-    fun earnedKopecks(atMs: Long): Long = workedMinutes(atMs) * hourlyKopecks / 60
+    val effectiveHourlyKopecks: Long get() = if (payRules?.hourlyEnabled == false) 0L else hourlyKopecks
+    val fixedPayKopecks: Long get() = payRules?.fixedKopecks ?: 0L
+    fun earnedKopecks(atMs: Long): Long = workedMinutes(atMs) * effectiveHourlyKopecks / 60 +
+        if (isRunning) 0L else fixedPayKopecks
 }
 
 enum class PaymentType { ADVANCE, SALARY, BONUS, DEDUCTION }
@@ -167,7 +173,7 @@ fun actualMonthSummary(
     }
     val nightExtra = selected.sumOf { s ->
         val rule = rules(s)
-        if (rule == null) 0L else estimatedNightMinutes(s, nowMs, zone) * s.hourlyKopecks *
+        if (rule == null) 0L else estimatedNightMinutes(s, nowMs, zone) * s.effectiveHourlyKopecks *
             rule.nightBonusPercent / 6000L
     }
     val overtimeMins = selected.sumOf { s ->
@@ -179,7 +185,7 @@ fun actualMonthSummary(
         val rule = rules(s)
         if (rule == null) 0L else
             (s.workedMinutes(nowMs) - rule.overtimeAfterMinutes).coerceAtLeast(0L) *
-                s.hourlyKopecks * rule.overtimeBonusPercent / 6000L
+                s.effectiveHourlyKopecks * rule.overtimeBonusPercent / 6000L
     }
     val bonuses = received.filter { it.type == PaymentType.BONUS }.sumOf { it.amountKopecks }
     val deductions = received.filter { it.type == PaymentType.DEDUCTION }.sumOf { it.amountKopecks }
