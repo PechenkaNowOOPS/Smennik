@@ -14,6 +14,7 @@ import ru.smennik.app.domain.ShiftOrigin
 import ru.smennik.app.domain.WorkShift
 import java.security.MessageDigest
 import java.time.LocalDate
+import java.time.YearMonth
 
 /** Versioned JSON backup with a checksum over the exact serialized payload. */
 object ShiftBackup {
@@ -97,7 +98,8 @@ object ShiftBackup {
                 .put("date", p.date.toString())
                 .put("amountKopecks", p.amountKopecks)
                 .put("type", p.type.name)
-                .put("workplaceId",p.workplaceId))
+                .put("workplaceId",p.workplaceId)
+                .put("accountingMonth",p.accountingMonth?.toString() ?: JSONObject.NULL))
         }
         val workplaceEntries = JSONArray()
         workplaces.sortedBy { it.id }.forEach { w ->
@@ -255,7 +257,8 @@ object ShiftBackup {
                 date = LocalDate.parse(x.getString("date")),
                 amountKopecks = x.getLong("amountKopecks"),
                 type = PaymentType.valueOf(x.getString("type")),
-                workplaceId = if (fileVersion >= 4) x.getLong("workplaceId") else 1L
+                workplaceId = if (fileVersion >= 4) x.getLong("workplaceId") else 1L,
+                accountingMonth = if (fileVersion >= 10 && !x.isNull("accountingMonth")) YearMonth.parse(x.getString("accountingMonth")) else null
             )
         }
         require(sessions.all { it.workplaceId in workplaces.map(Workplace::id) } &&
