@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ru.smennik.app.reminders.ShiftReminders
+import ru.smennik.app.reminders.AutomaticShiftStartScheduler
 import ru.smennik.app.reminders.WorkdayNotifications
 import ru.smennik.app.widgets.ShiftWidgetUpdater
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -105,6 +106,8 @@ fun SmennikApp(
     var showAddPerson by remember { mutableStateOf(false) }
     var showRenamePerson by remember { mutableStateOf(false) }
     val localContext = LocalContext.current
+    var automaticStartEnabled by remember { mutableStateOf(AutomaticShiftStartScheduler.enabled(localContext)) }
+    var automaticStartSaving by remember { mutableStateOf(false) }
     val personPrefs = localContext.getSharedPreferences("smennik_selected_person",0)
     var selectedPersonId by remember {
         mutableLongStateOf(personPrefs.getLong("person_id",1L))
@@ -126,8 +129,8 @@ fun SmennikApp(
     val paymentsOfJob = workspace.paymentsOfJob
     // If the application stays open across the scheduled start time, refresh
     // the persisted timer immediately instead of relying on a background alarm.
-    LaunchedEffect(state.shifts, state.sessions, state.isLoading, state.loadingError) {
-        if (!state.isLoading && state.loadingError == null) {
+    LaunchedEffect(state.shifts, state.sessions, state.isLoading, state.loadingError, automaticStartEnabled) {
+        if (automaticStartEnabled && !state.isLoading && state.loadingError == null) {
             val untilStart = millisUntilNextAutomaticStart(
                 state.shifts, state.sessions, System.currentTimeMillis(), ZoneId.systemDefault()
             )
@@ -273,6 +276,8 @@ fun SmennikApp(
                         isBusy = state.isBusy,
                         defaultRate = selectedWorkplace.hourlyKopecks,
                         workplace = selectedWorkplace,
+                        automaticStartEnabled = automaticStartEnabled,
+                        onEditActual = onEditDetailedSession,
                         activeElsewhere = personSessions.any { it.isRunning && it.workplaceId != selectedId },
                         onStartWork = { date, rate ->
                             launchOperation { onStartWork(date, rate, selectedId) }
@@ -310,7 +315,22 @@ fun SmennikApp(
                         onUpdateGoal = { amount -> onUpdateMonthlyGoal(selectedId,amount) }
                     )
                     route == AppRoute.PROFILE -> PremiumSettingsScreen(
-                        isBusy = state.isBusy,
+                        isBusy = state.isBusy || automaticStartSaving,
+                        automaticStartEnabled = automaticStartEnabled,
+                        onAutomaticStartChange = { enabled ->
+                            automaticStartSaving = true
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { AutomaticShiftStartScheduler.configure(localContext, enabled) }
+                                    onRetryLoad()
+                                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                catch (e: Exception) { snackbarHostState.showSnackbar("Не удалось обновить автозапуск: ${e.message ?: "ошибка"}") }
+                                finally {
+                                    automaticStartEnabled = AutomaticShiftStartScheduler.enabled(localContext)
+                                    automaticStartSaving = false
+                                }
+                            }
+                        },
                         onReminders = { showReminders = true },
                         onExport = { exportLauncher.launch("smennik-backup-${LocalDate.now()}.json") },
                         onImport = { importLauncher.launch(arrayOf("application/json", "text/*")) },
