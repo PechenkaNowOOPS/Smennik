@@ -71,6 +71,7 @@ fun SmennikApp(
     onAddPerson: suspend (String) -> Result<Unit>,
     onRenamePerson: suspend (Long, String) -> Result<Unit>,
     onUpdatePayRules: suspend (Long, Int, Int, Int) -> Result<Unit>,
+    onAddTariff: suspend (Long, TariffVersion) -> Result<Unit>,
     onUpdateMonthlyGoal: suspend (Long, Long) -> Result<Unit>,
     onExportBackup: suspend (Uri) -> Result<Unit>,
     onImportBackup: suspend (Uri) -> Result<Int>,
@@ -314,6 +315,7 @@ fun SmennikApp(
                             launchOperation { onPayment(day, amount, kind, selectedId, period) }
                         },
                         onRemovePayment = { id -> launchOperation { onRemovePayment(id) } },
+                        onAddTariff = { tariff -> onAddTariff(selectedId, tariff) },
                         onUpdateRules = { night, extra, limit ->
                             onUpdatePayRules(selectedId, night, extra, limit)
                         },
