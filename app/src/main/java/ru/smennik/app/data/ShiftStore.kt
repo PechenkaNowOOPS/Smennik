@@ -21,6 +21,7 @@ import ru.smennik.app.domain.ShiftOrigin
 import ru.smennik.app.domain.WorkPattern
 import ru.smennik.app.domain.WorkShift
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.Instant
 import java.time.ZoneId
 
@@ -194,6 +195,7 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
         db.execSQL("ALTER TABLE work_sessions ADD COLUMN snap_night INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE work_sessions ADD COLUMN snap_overtime INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE work_sessions ADD COLUMN snap_after INTEGER NOT NULL DEFAULT 480")
+        db.execSQL("ALTER TABLE wage_payments ADD COLUMN accounting_month TEXT")
         // Historic rules were not stored before v9. Freeze the current legacy values.
         db.execSQL("""UPDATE work_sessions SET
             snap_night=COALESCE((SELECT night_bonus_percent FROM workplaces WHERE id=work_sessions.workplace_id),0),
@@ -409,13 +411,14 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
     fun allPayments(): List<WagePayment> {
         val result = mutableListOf<WagePayment>()
         readableDatabase.query(
-            "wage_payments", arrayOf("id", "payment_date", "amount_kopecks", "type", "workplace_id"),
+            "wage_payments", arrayOf("id", "payment_date", "amount_kopecks", "type", "workplace_id", "accounting_month"),
             null, null, null, null, "payment_date DESC, id DESC"
         ).use { c ->
             while (c.moveToNext()) result += WagePayment(
                 id = c.getLong(0), date = LocalDate.parse(c.getString(1)),
                 amountKopecks = c.getLong(2), type = PaymentType.valueOf(c.getString(3)),
-                workplaceId = c.getLong(4)
+                workplaceId = c.getLong(4),
+                accountingMonth = if (c.isNull(5)) null else YearMonth.parse(c.getString(5))
             )
         }
         return result
@@ -546,7 +549,7 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
         } finally { db.endTransaction() }
     }
 
-    fun addPayment(date: LocalDate, amount: Long, type: PaymentType, workplaceId: Long = 1) {
+    fun addPayment(date: LocalDate, amount: Long, type: PaymentType, workplaceId: Long = 1, accountingMonth: YearMonth? = null) {
         require(amount in 1..100_000_000_00L)
         ensureWorkplace(writableDatabase,workplaceId)
         writableDatabase.insertOrThrow("wage_payments", null, ContentValues().apply {
@@ -554,6 +557,7 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
             put("payment_date", date.toString())
             put("amount_kopecks", amount)
             put("type", type.name)
+            put("accounting_month", accountingMonth?.toString())
         })
     }
 
@@ -612,6 +616,7 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
                     put("payment_date", item.date.toString())
                     put("amount_kopecks", item.amountKopecks)
                     put("type", item.type.name)
+                    put("accounting_month",item.accountingMonth?.toString())
                 })
             }
             db.setTransactionSuccessful()
