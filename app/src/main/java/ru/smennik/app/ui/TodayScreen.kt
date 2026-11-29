@@ -66,6 +66,7 @@ internal fun TodayScreen(
     activeElsewhere: Boolean,
     automaticStartEnabled: Boolean,
     onEditActual: suspend (Long, Long, Long, Long, List<WorkBreak>, Int) -> Result<Unit>,
+    onAddActual: suspend (Long, Long, Long, List<WorkBreak>, Int) -> Result<Unit>,
     onStartWork: (LocalDate, Long) -> Unit,
     onTogglePause: (Long) -> Unit,
     onFinishWork: (Long) -> Unit,
@@ -98,6 +99,7 @@ internal fun TodayScreen(
     val nextShift = workday.next
     var finishCandidate by remember { mutableStateOf<Long?>(null) }
     var editingActual by remember { mutableStateOf<Long?>(null) }
+    var manualDate by remember { mutableStateOf<LocalDate?>(null) }
     val summary = monthlySummary(shifts, YearMonth.from(today))
     val actualSummary = actualMonthSummary(sessions, payments, YearMonth.from(today),
         nowMs,workplace)
@@ -156,6 +158,8 @@ internal fun TodayScreen(
                             enabled = !isBusy, modifier = Modifier.fillMaxWidth()) { Text("Проверить и исправить время") }
                     } else if (workday.phase == WorkdayPhase.MISSED) {
                         Text("Плановое время прошло. Фактические часы можно добавить вручную.", color = textMuted)
+                        OutlinedButton(onClick = { manualDate = workday.planned?.date ?: today },
+                            enabled = !isBusy, modifier = Modifier.fillMaxWidth()) { Text("Внести фактическую смену") }
                     } else if (workday.phase == WorkdayPhase.WAITING || workday.phase == WorkdayPhase.DUE) {
                         Text(if (automaticStartEnabled) "Автозапуск включён. Android может задерживать фоновый запуск."
                             else "Автозапуск отключён. Начните смену вручную.", color = textMuted, fontSize = 13.sp)
@@ -336,6 +340,9 @@ internal fun TodayScreen(
                         active != null && active.date.isBefore(today) -> "●  ПРОДОЛЖАЕТСЯ НОЧНАЯ СМЕНА"
                         currentShift != null -> "●  СЕГОДНЯ РАБОТА"
                         todayEntry?.type == DayType.OFF -> "●  СЕГОДНЯ ВЫХОДНОЙ"
+                        todayEntry?.type == DayType.VACATION -> "●  ОТПУСК"
+                        todayEntry?.type == DayType.SICK -> "●  БОЛЬНИЧНЫЙ"
+                        todayEntry?.type == DayType.HOLIDAY -> "●  ПРАЗДНИК"
                         else -> "●  ГРАФИК НЕ ЗАДАН"
                     },
                     color = if (currentShift != null) accentBlue else textMuted,
@@ -345,6 +352,9 @@ internal fun TodayScreen(
                     when {
                         currentShift != null -> "${displayTime(currentShift.startMinutes)} — ${displayTime(currentShift.endMinutes)}"
                         todayEntry?.type == DayType.OFF -> "Свободный день"
+                        todayEntry?.type == DayType.VACATION -> "Отпуск"
+                        todayEntry?.type == DayType.SICK -> "Больничный"
+                        todayEntry?.type == DayType.HOLIDAY -> "Праздничный день"
                         else -> "Нет записи на сегодня"
                     },
                     fontSize = 26.sp, fontWeight = FontWeight.Bold
@@ -466,6 +476,11 @@ internal fun TodayScreen(
                 }) { Text("Подтвердить") } },
                 dismissButton = { TextButton(onClick = { finishCandidate = null }) { Text("Продолжить работу") } })
         }
+    }
+    manualDate?.let { date ->
+        HistoricalWorkDialog(existing = null, workplace = workplace, initialDate = date,
+            onDismiss = { manualDate = null },
+            onSave = { _, start, end, rate, breaks, legacy -> onAddActual(start, end, rate, breaks, legacy) })
     }
     editingActual?.let { id ->
         sessions.firstOrNull { it.id == id && !it.isRunning }?.let { item ->
