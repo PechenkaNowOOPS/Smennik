@@ -71,10 +71,13 @@ internal fun FinanceScreen(
     var addDialog by remember { mutableStateOf(false) }
     var rulesDialog by remember { mutableStateOf(false) }
     var goalDialog by remember { mutableStateOf(false) }
+    var scenarioDialog by remember { mutableStateOf(false) }
     var removeDialog by remember { mutableStateOf<WagePayment?>(null) }
-    val now = System.currentTimeMillis()
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(sessions) { while (true) { now = System.currentTimeMillis(); delay(60_000L) } }
     val planned = monthlySummary(shifts, month)
-    val actual = actualMonthSummary(sessions, payments, month, now, workplace)
+    val projection = projectIncome(shifts, sessions, payments, workplace, month, now)
+    val actual = projection.actual
     val monthPayments = payments.filter { YearMonth.from(it.date) == month }
 
     Column(
@@ -82,10 +85,34 @@ internal fun FinanceScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Spacer(Modifier.height(8.dp))
-        Text("Финансы", fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        Text("Доходы", fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
         MonthSelector(month, onPrev = { month = month.minusMonths(1) },
             onNext = { month = month.plusMonths(1) })
+        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = surface),
+            shape = RoundedCornerShape(24.dp), border = BorderStroke(1.dp, AmoledPalette.Border)) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Начислено за месяц", color = textMuted, fontSize = 13.sp)
+                Text(rubles(actual.earnedKopecks), fontSize = 32.sp, fontWeight = FontWeight.SemiBold)
+                HorizontalDivider(color = AmoledPalette.Border)
+                Text("Получено деньгами", color = textMuted, fontSize = 13.sp)
+                Text(rubles(actual.paidKopecks), color = AmoledPalette.Positive, fontSize = 23.sp)
+                val balance = projection.remainingToReceiveKopecks
+                Text(if (balance < 0L) "Выплаты превышают начисления" else "Расчётный остаток",
+                    color = textMuted, fontSize = 13.sp)
+                Text(rubles(if (balance < 0L) -balance else balance), color = accentBlue, fontSize = 23.sp)
+                Text("Начисления и выплаты за выбранный календарный месяц. Не задолженность работодателя за конкретный расчётный период.",
+                    color = textMuted, fontSize = 11.sp)
+            }
+        }
         MoneyCard("Плановый доход", rubles(planned.projectedKopecks))
+        MoneyCard("Прогноз до конца месяца", rubles(projection.forecastKopecks), highlighted = true,
+            hint = "Начислено + ${projection.futureShifts} будущих смен (${rubles(projection.futureBaseKopecks)}) + остаток текущей смены (${rubles(projection.activeRemainingKopecks)}). Будущие доплаты и перерывы не прогнозируются.")
+        if (projection.missedShifts + projection.dueShifts > 0) Text(
+            "Не включены неучтённые смены: прошедшие ${projection.missedShifts}, текущие ${projection.dueShifts}. Внесите факт в графике.",
+            color = Color(0xFFFFC47A), fontSize = 12.sp)
+        OutlinedButton(onClick = { scenarioDialog = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("Калькулятор зарплаты")
+        }
         val goal = GoalProgress(actual.earnedKopecks,workplace.monthlyGoalKopecks)
         if (goal.hasGoal) {
             Card(colors = CardDefaults.cardColors(containerColor = surface),
@@ -106,6 +133,7 @@ internal fun FinanceScreen(
             Text(if (goal.hasGoal) "Изменить цель по заработку" else "＋ Задать цель по заработку",
                 color = accentBlue)
         }
+        Text("Из чего складывается доход", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         MoneyCard("Основное начисление", rubles(actual.baseKopecks))
         MoneyCard("Ночные часы (22:00–06:00)", rubles(actual.nightBonusKopecks),
             hint = "${actual.nightMinutes} мин · надбавка ${workplace.nightBonusPercent}%")
@@ -114,11 +142,8 @@ internal fun FinanceScreen(
                 "${workplace.overtimeAfterMinutes % 60} мин за смену · +${workplace.overtimeBonusPercent}%")
         MoneyCard("Премии", rubles(actual.manualBonusesKopecks))
         MoneyCard("Удержания", rubles(actual.deductionsKopecks))
-        MoneyCard("Фактически начислено", rubles(actual.earnedKopecks), highlighted = true)
-        MoneyCard("Получено выплат", rubles(actual.paidKopecks))
-        MoneyCard("Расчётный остаток", rubles(actual.outstandingKopecks),
-            hint = "Оценка, а не расчётный лист. Налогов нет, время перерывов для ночных " +
-                "часов распределено пропорционально по смене.")
+        Text("Оценка без налогов. Ночные доплаты по старым перерывам без интервалов приблизительны. Изменение действующих правил доплат пересчитывает историю.",
+            color = textMuted, fontSize = 12.sp)
         OutlinedButton(
             onClick = { rulesDialog = true }, enabled = !isBusy,
             modifier = Modifier.fillMaxWidth()
@@ -126,8 +151,9 @@ internal fun FinanceScreen(
         Button(
             onClick = { addDialog = true }, enabled = !isBusy, modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = graphite)
-        ) { Text("+ Записать выплату") }
-        Text("История выплат", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        ) { Text("+ Выплата или корректировка") }
+        Text("Операции за месяц", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text("Аванс и зарплата — полученные деньги. Премия и удержание — изменения начислений.", color = textMuted, fontSize = 12.sp)
         if (monthPayments.isEmpty()) Text("Выплат пока нет", color = textMuted)
         monthPayments.forEach { entry ->
             Card(colors = CardDefaults.cardColors(containerColor = surface)) {
@@ -151,6 +177,7 @@ internal fun FinanceScreen(
         }
         Spacer(Modifier.height(16.dp))
     }
+    if (scenarioDialog) PayScenarioDialog(workplace, month, planned.hours.toLong() * 60L + planned.remainderMinutes, planned.shifts) { scenarioDialog = false }
     if (goalDialog) {
         MonthlyGoalDialog(
             currentGoal = workplace.monthlyGoalKopecks,
@@ -174,13 +201,13 @@ internal fun FinanceScreen(
         var error by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { addDialog = false },
-            title = { Text("Записать выплату") },
+            title = { Text("Новая операция") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = rublesInput,
-                        onValueChange = { if (it.all { c -> c.isDigit() }) rublesInput = it },
+                        onValueChange = { if (it.length <= 12 && it.all { c -> c.isDigit() || c == ',' || c == '.' }) rublesInput = it },
                         label = { Text("Сумма, ₽") }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     OutlinedTextField(value = dateText, onValueChange = { dateText = it },
                         label = { Text("Дата ГГГГ-ММ-ДД") }, singleLine = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -200,12 +227,12 @@ internal fun FinanceScreen(
             },
             confirmButton = {
                 Button(enabled = !isBusy, onClick = {
-                    val amount = rublesInput.toLongOrNull()
+                    val amount = parseMoneyKopecks(rublesInput)
                     val date = runCatching { LocalDate.parse(dateText) }.getOrNull()
-                    if (amount == null || amount !in 1..100_000_000 || date == null) {
+                    if (amount == null || amount <= 0L || date == null) {
                         error = "Проверьте сумму и дату."
                     } else {
-                        onPayment(date, amount * 100, type)
+                        onPayment(date, amount, type)
                         addDialog = false
                     }
                 }) { Text("Сохранить") }
@@ -285,19 +312,9 @@ internal fun StatisticsScreen(
             rubles((actual.earnedKopecks / paidHours).toLong()),
             hint = "Все начисления с учётом надбавок и премий."
         )
-        if (month == YearMonth.now()) {
-            val nextPlanned = shifts.filter {
-                it.type == DayType.WORK &&
-                    YearMonth.from(it.date) == month &&
-                    it.date.isAfter(LocalDate.now())
-            }.sumOf { it.projectedKopecks }
-            MoneyCard(
-                "Прогноз на конец месяца",
-                rubles(actual.earnedKopecks + nextPlanned),
-                hint = "Заработанное к текущему моменту + плановые будущие смены. " +
-                    "Налоги и будущие надбавки не прогнозируются."
-            )
-        }
+        val projection = projectIncome(shifts, sessions, payments, workplace, month, System.currentTimeMillis())
+        MoneyCard("Прогноз на конец месяца", rubles(projection.forecastKopecks),
+            hint = "Начислено, будущие смены и остаток активной смены без повторного учёта. Налоги и будущие доплаты не прогнозируются.")
         Text(
             "Фактическое время считается по запускам и завершениям таймера; перерывы исключаются. " +
                 "Ночные смены учитываются по дате их начала.",
