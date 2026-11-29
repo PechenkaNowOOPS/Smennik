@@ -20,7 +20,7 @@ import java.time.YearMonth
 object ShiftBackup {
     const val MAX_BYTES = 5 * 1024 * 1024
     private const val FORMAT = "ru.smennik.backup"
-    private const val VERSION = 10
+    private const val VERSION = 11
     private const val MAX_SHIFTS = 100_000
 
     data class Snapshot(
@@ -82,6 +82,7 @@ object ShiftBackup {
                     .put("nightBonusPercent", rules.nightBonusPercent)
                     .put("overtimeBonusPercent", rules.overtimeBonusPercent)
                     .put("overtimeAfterMinutes", rules.overtimeAfterMinutes)
+                    .put("hourlyEnabled",rules.hourlyEnabled).put("fixedKopecks",rules.fixedKopecks)
                 } ?: JSONObject.NULL)
                 .put("breaks", JSONArray().apply {
                     s.breaks.sortedBy { it.startMs }.forEach { pause ->
@@ -109,7 +110,7 @@ object ShiftBackup {
                 .put("overtimeBonusPercent",w.overtimeBonusPercent)
                 .put("overtimeAfterMinutes",w.overtimeAfterMinutes)
                 .put("monthlyGoalKopecks",w.monthlyGoalKopecks)
-                .put("personId",w.personId))
+                .put("personId",w.personId).put("tariffs",TariffCodec.encode(w.tariffs)))
         }
         val peopleEntries = JSONArray()
         persons.sortedBy { it.id }.forEach { person ->
@@ -172,7 +173,8 @@ object ShiftBackup {
                     overtimeBonusPercent = if (fileVersion >= 5) w.getInt("overtimeBonusPercent") else 0,
                     overtimeAfterMinutes = if (fileVersion >= 5) w.getInt("overtimeAfterMinutes") else 480,
                     monthlyGoalKopecks = if (fileVersion >= 7) w.getLong("monthlyGoalKopecks") else 0L,
-                    personId = if (fileVersion >= 9) w.getLong("personId") else 1L)
+                    personId = if (fileVersion >= 9) w.getLong("personId") else 1L,
+                    tariffs = if (fileVersion >= 11) TariffCodec.decode(w.getJSONArray("tariffs")) else emptyList())
             }
             require(result.any { it.id == 1L } && result.map { it.id }.toSet().size == result.size)
             require(result.all { job -> persons.any { it.id == job.personId } })
@@ -231,7 +233,9 @@ object ShiftBackup {
                 payRules = if (fileVersion >= 10 && !x.isNull("payRules")) {
                     val rules = x.getJSONObject("payRules")
                     SessionPayRules(rules.getInt("nightBonusPercent"), rules.getInt("overtimeBonusPercent"),
-                        rules.getInt("overtimeAfterMinutes"))
+                        rules.getInt("overtimeAfterMinutes"),
+                        if (fileVersion >= 11) rules.getBoolean("hourlyEnabled") else true,
+                        if (fileVersion >= 11) rules.getLong("fixedKopecks") else 0L)
                 } else null
             ).also { session ->
                 // An old file can have a single ongoing break, but never invalid intervals.
