@@ -8,6 +8,8 @@ import android.net.Uri
 import ru.smennik.app.data.ShiftStore
 import ru.smennik.app.domain.DayType
 import ru.smennik.app.domain.WorkShift
+import ru.smennik.app.domain.Workplace
+import ru.smennik.app.domain.eligibleAutomaticShifts
 import ru.smennik.app.domain.automaticStartCandidates
 import ru.smennik.app.widgets.ShiftWidgetUpdater
 import java.time.ZoneId
@@ -30,6 +32,30 @@ object AutomaticShiftStartScheduler {
 
     fun enabled(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         .getBoolean(ENABLED, true)
+
+    fun enabledForPerson(context: Context, personId: Long): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("person_$personId", enabled(context))
+
+    fun eligible(context: Context, shifts: List<WorkShift>, jobs: List<Workplace>): List<WorkShift> =
+        eligibleAutomaticShifts(shifts, jobs, enabled(context),
+            jobs.map { it.personId }.distinct().associateWith { enabledForPerson(context,it) })
+
+    fun configurePerson(context: Context, personId: Long, value: Boolean) {
+        require(personId > 0L)
+        val app = context.applicationContext
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("person_$personId",value).apply()
+        val shifts = ShiftStore(app).use { it.all() }
+        sync(app,shifts)
+        if (value) catchUp(app)
+    }
+
+    /** Backup restore may reuse person IDs; never apply stale per-person overrides. */
+    fun resetPersonOverrides(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+        prefs.all.keys.filter { it.startsWith("person_") }.forEach { editor.remove(it) }
+        editor.apply()
+    }
 
     fun configure(context: Context, value: Boolean) {
         val app = context.applicationContext
@@ -60,7 +86,9 @@ object AutomaticShiftStartScheduler {
             Intent(app,ReminderReceiver::class.java).setAction(REFRESH_ACTION),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         manager.cancel(refresh)
-        if (!enabled(app)) {
+        val jobs = ShiftStore(app).use { it.workplaces() }
+        val permitted = eligible(app,shifts,jobs)
+        if (jobs.none { enabledForPerson(app,it.personId) }) {
             prefs.edit().remove(SCHEDULED).apply()
             return
         }
@@ -69,7 +97,7 @@ object AutomaticShiftStartScheduler {
             now + AlarmManager.INTERVAL_DAY,AlarmManager.INTERVAL_DAY,refresh)
         val windowEnd = now + 60L * AlarmManager.INTERVAL_DAY
         val ids = linkedSetOf<String>()
-        shifts.asSequence()
+        permitted.asSequence()
             .filter { it.type == DayType.WORK }
             .map { it to it.startsAt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() }
             .filter { (_, startMs) -> startMs > now && startMs <= windowEnd }
@@ -88,11 +116,12 @@ object AutomaticShiftStartScheduler {
     /** One atomic start per scheduled shift; never restart a manually finished session. */
     fun catchUp(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
         val app = context.applicationContext
-        if (!enabled(app)) return false
         val zone = ZoneId.systemDefault()
         val didStart = ShiftStore(app).use { store ->
-            val candidates = automaticStartCandidates(store.all(),store.allSessions(),nowMs,zone)
-            candidates.count { enabled(app) && store.startScheduledSessionIfDue(it,nowMs,zone) } > 0
+            val jobs = store.workplaces()
+            val owners = jobs.associate { it.id to it.personId }
+            val candidates = automaticStartCandidates(eligible(app,store.all(),jobs),store.allSessions(),nowMs,zone)
+            candidates.count { shift -> owners[shift.workplaceId]?.let { enabledForPerson(app,it) } == true && store.startScheduledSessionIfDue(shift,nowMs,zone) } > 0
         }
         if (didStart) {
             runCatching { WorkdayNotifications.sync(app) }
