@@ -274,6 +274,7 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
             val updated = writeMutex.withLock {
                 withContext(Dispatchers.IO) {
                     repository.replaceAllSnapshot(restored)
+                    AutomaticShiftStartScheduler.resetPersonOverrides(getApplication<Application>().applicationContext)
                     repository.snapshot()
                 }
             }
