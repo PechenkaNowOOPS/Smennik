@@ -70,13 +70,13 @@ internal fun projectIncome(shifts: List<WorkShift>, sessions: List<WorkSession>,
     val activeRemainder = ownSessions.filter { it.isRunning && YearMonth.from(it.date) == month }
         .sumOf { session ->
             val plan = plans.firstOrNull { it.date == session.date }
-            if (plan == null) 0L else {
+            if (plan == null) session.fixedPayKopecks else {
                 val end = plan.endsAt.atZone(zone).toInstant().toEpochMilli()
                 val remaining = ((end - nowMs).coerceAtLeast(0L)) / 60_000L
-                remaining * session.hourlyKopecks / 60L
+                remaining * session.effectiveHourlyKopecks / 60L + session.fixedPayKopecks
             }
         }
-    return IncomeProjection(ledger, future.sumOf { it.projectedKopecks }, future.size,
+    return IncomeProjection(ledger, future.sumOf { it.projectedWithTariff(workplace) }, future.size,
         activeRemainder, missed, due)
 }
 
