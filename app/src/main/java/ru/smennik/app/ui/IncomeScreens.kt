@@ -136,13 +136,12 @@ internal fun FinanceScreen(
         Text("Из чего складывается доход", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         MoneyCard("Основное начисление", rubles(actual.baseKopecks))
         MoneyCard("Ночные часы (22:00–06:00)", rubles(actual.nightBonusKopecks),
-            hint = "${actual.nightMinutes} мин · надбавка ${workplace.nightBonusPercent}%")
+            hint = "${actual.nightMinutes} мин · правила каждой смены")
         MoneyCard("Переработка", rubles(actual.overtimeBonusKopecks),
-            hint = "${actual.overtimeMinutes} мин · сверх ${workplace.overtimeAfterMinutes / 60} ч " +
-                "${workplace.overtimeAfterMinutes % 60} мин за смену · +${workplace.overtimeBonusPercent}%")
+            hint = "${actual.overtimeMinutes} мин · порог и процент каждой смены")
         MoneyCard("Премии", rubles(actual.manualBonusesKopecks))
         MoneyCard("Удержания", rubles(actual.deductionsKopecks))
-        Text("Оценка без налогов. Ночные доплаты по старым перерывам без интервалов приблизительны. Изменение действующих правил доплат пересчитывает историю.",
+        Text("Оценка без налогов. Ночные доплаты по старым перерывам без интервалов приблизительны. Правила доплат сохраняются при создании фактической смены; изменение настроек действует на новые записи.",
             color = textMuted, fontSize = 12.sp)
         OutlinedButton(
             onClick = { rulesDialog = true }, enabled = !isBusy,
@@ -586,7 +585,7 @@ private fun PayRulesDialog(
                 Text(
                     "Ночь: с 22:00 до 06:00. Надбавки суммируются. Паузы в ночное время " +
                         "оцениваются пропорционально общей длительности перерывов. " +
-                        "Проверьте правила вашего договора; по умолчанию 0%.",
+                        "Новые правила применяются только к новым фактическим сменам. При ручном внесении старой смены используются текущие настройки. Проверьте правила вашего договора.",
                     color = textMuted, fontSize = 12.sp
                 )
                 if (error.isNotEmpty()) Text(error, color = Color(0xFFFF8585), fontSize = 12.sp)
