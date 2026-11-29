@@ -84,9 +84,11 @@ data class WagePayment(
     val date: LocalDate,
     val amountKopecks: Long,
     val type: PaymentType,
-    val workplaceId: Long = 1
+    val workplaceId: Long = 1,
+    val accountingMonth: YearMonth? = null
 ) {
     init { require(id >= 0 && workplaceId > 0 && amountKopecks in 1..100_000_000_00L) }
+    val period: YearMonth get() = accountingMonth ?: YearMonth.from(date)
 }
 
 /**
@@ -157,7 +159,7 @@ fun actualMonthSummary(
     zone: ZoneId = ZoneId.systemDefault()
 ): ActualMonthSummary {
     val selected = sessions.filter { YearMonth.from(it.date) == month }
-    val received = payments.filter { YearMonth.from(it.date) == month }
+    val received = payments.filter { it.period == month }
     val base = selected.sumOf { it.earnedKopecks(nowMs) }
     fun rules(s: WorkSession): SessionPayRules? = s.payRules ?: workplace?.sessionPayRules()
     val nightMins = selected.sumOf { s ->
