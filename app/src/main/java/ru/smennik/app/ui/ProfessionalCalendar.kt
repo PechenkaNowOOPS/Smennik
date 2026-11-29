@@ -95,7 +95,7 @@ fun ProfessionalCalendarScreen(
     val allConflicts = remember(shifts) { findShiftConflicts(shifts) }
     val byDate = remember(visible) { visible.groupBy { it.date } }
     val currentMonth = YearMonth.from(focus)
-    val monthSummary = monthlySummary(visible, currentMonth)
+    val monthSummary = tariffMonthSummary(visible, currentMonth, workplaces)
     val nowMs = System.currentTimeMillis()
     val monthActual = workplaces.filter { filterWorkplaceId == null || it.id == filterWorkplaceId }.map { job ->
         actualMonthSummary(sessions.filter { it.workplaceId == job.id }, emptyList(), currentMonth, nowMs, job)
@@ -297,7 +297,7 @@ fun ProfessionalCalendarScreen(
                             Text(
                                 if (entry.type == DayType.WORK)
                                     "${displayTime(entry.startMinutes)}–${displayTime(entry.endMinutes)} · " +
-                                        moneyLabel(entry.projectedKopecks)
+                                        moneyLabel(entry.projectedWithTariff(workplaces.firstOrNull { it.id == entry.workplaceId }))
                                 else dayLabel(entry.type),
                                 color = muted, fontSize = 12.sp
                             )
