@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,6 +49,8 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
     private val repository: ShiftRepository = SqliteShiftRepository(application.applicationContext)
     private val resolver = application.contentResolver
     private val writeMutex = Mutex()
+    // Serialize the entire operation, including state publication and platform side effects.
+    private val operationMutex = Mutex()
     private val _uiState = MutableStateFlow(ShiftUiState())
     val uiState: StateFlow<ShiftUiState> = _uiState.asStateFlow()
 
@@ -63,6 +66,7 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun load() {
         viewModelScope.launch {
+            operationMutex.withLock {
             try {
                 val snapshot = writeMutex.withLock {
                     withContext(Dispatchers.IO) {
@@ -82,17 +86,32 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
                         WorkdayNotifications.sync(getApplication<Application>().applicationContext)
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 _uiState.update {
                     it.copy(isLoading = false, loadingError = "Не удалось загрузить график: ${error.message ?: "ошибка базы данных"}")
                 }
             }
+            }
         }
     }
 
-    private suspend fun mutate(action: () -> Unit): Result<Unit> {
+    private suspend fun <T> runOperation(action: suspend () -> T): Result<T> = operationMutex.withLock {
         _uiState.update { it.copy(isBusy = true) }
-        return try {
+        try {
+            Result.success(action())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+
+    private suspend fun mutate(action: () -> Unit): Result<Unit> = runOperation {
+
             val shifts = writeMutex.withLock {
                 withContext(Dispatchers.IO) {
                     action()
@@ -111,12 +130,6 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
                     WorkdayNotifications.sync(getApplication<Application>().applicationContext)
                 }
             }
-            Result.success(Unit)
-        } catch (error: Exception) {
-            Result.failure(error)
-        } finally {
-            _uiState.update { it.copy(isBusy = false) }
-        }
     }
 
     suspend fun startWork(date: LocalDate, hourlyKopecks: Long, workplaceId: Long = 1): Result<Unit> =
@@ -203,9 +216,7 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun exportMonthlyCsv(
         uri: Uri, workplaceId: Long, month: YearMonth
-    ): Result<Unit> {
-        _uiState.update { it.copy(isBusy = true) }
-        return try {
+    ): Result<Unit> = runOperation {
             writeMutex.withLock {
                 withContext(Dispatchers.IO) {
                     val workplace = repository.workplaces().firstOrNull { it.id == workplaceId }
@@ -223,17 +234,9 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
                         it.write(csv.toByteArray(Charsets.UTF_8)) }
                 }
             }
-            Result.success(Unit)
-        } catch (error: Exception) {
-            Result.failure(error)
-        } finally {
-            _uiState.update { it.copy(isBusy = false) }
-        }
     }
 
-    suspend fun exportBackup(uri: Uri): Result<Unit> {
-        _uiState.update { it.copy(isBusy = true) }
-        return try {
+    suspend fun exportBackup(uri: Uri): Result<Unit> = runOperation {
             writeMutex.withLock {
                 withContext(Dispatchers.IO) {
                     val bytes = ShiftBackup.encode(repository.all(), repository.allSessions(), repository.allPayments(),
@@ -243,17 +246,9 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
                     output.use { it.write(bytes) }
                 }
             }
-            Result.success(Unit)
-        } catch (error: Exception) {
-            Result.failure(error)
-        } finally {
-            _uiState.update { it.copy(isBusy = false) }
-        }
     }
 
-    suspend fun importBackup(uri: Uri): Result<Int> {
-        _uiState.update { it.copy(isBusy = true) }
-        return try {
+    suspend fun importBackup(uri: Uri): Result<Int> = runOperation {
             val restored = withContext(Dispatchers.IO) {
                 val input = resolver.openInputStream(uri)
                     ?: throw IOException("Не удалось открыть выбранный файл.")
@@ -289,12 +284,7 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
                     WorkdayNotifications.sync(getApplication<Application>().applicationContext)
                 }
             }
-            Result.success(restored.shifts.size + restored.sessions.size + restored.payments.size)
-        } catch (error: Exception) {
-            Result.failure(error)
-        } finally {
-            _uiState.update { it.copy(isBusy = false) }
-        }
+            restored.shifts.size + restored.sessions.size + restored.payments.size
     }
 
     override fun onCleared() {
