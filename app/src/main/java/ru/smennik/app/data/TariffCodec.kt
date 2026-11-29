@@ -10,7 +10,9 @@ internal object TariffCodec {
         items.sortedBy { it.effectiveDate }.forEach { t ->
             put(JSONObject().put("effectiveDate",t.effectiveDate.toString())
                 .put("hourlyEnabled",t.hourlyEnabled).put("hourlyKopecks",t.hourlyKopecks)
-                .put("fixedKopecks",t.fixedKopecks).put("payday",t.payday))
+                .put("fixedKopecks",t.fixedKopecks).put("payday",t.payday)
+                .put("salaryKopecks",t.salaryKopecks).put("advanceDay",t.advanceDay)
+                .put("paydayNextMonth",t.paydayNextMonth))
         }
     }
     fun decode(array: JSONArray): List<TariffVersion> {
@@ -18,7 +20,8 @@ internal object TariffCodec {
         val items = List(array.length()) { i ->
             val t = array.getJSONObject(i)
             TariffVersion(LocalDate.parse(t.getString("effectiveDate")),t.getBoolean("hourlyEnabled"),
-                t.getLong("hourlyKopecks"),t.getLong("fixedKopecks"),t.getInt("payday"))
+                t.getLong("hourlyKopecks"),t.getLong("fixedKopecks"),t.getInt("payday"),
+                t.optLong("salaryKopecks",0L),t.optInt("advanceDay",0),t.optBoolean("paydayNextMonth",false))
         }
         require(items.distinctBy { it.effectiveDate }.size == items.size)
         return items.sortedBy { it.effectiveDate }
