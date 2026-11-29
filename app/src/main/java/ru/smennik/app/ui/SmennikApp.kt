@@ -107,7 +107,7 @@ fun SmennikApp(
     var showAddPerson by remember { mutableStateOf(false) }
     var showRenamePerson by remember { mutableStateOf(false) }
     val localContext = LocalContext.current
-    var automaticStartEnabled by remember { mutableStateOf(AutomaticShiftStartScheduler.enabled(localContext)) }
+    var automationRevision by remember { mutableIntStateOf(0) }
     var automaticStartSaving by remember { mutableStateOf(false) }
     val personPrefs = localContext.getSharedPreferences("smennik_selected_person",0)
     var selectedPersonId by remember {
@@ -119,6 +119,7 @@ fun SmennikApp(
         projectWorkspace(state, selectedPersonId, selectedWorkplaceId, route)
     }
     val selectedPerson = workspace.selectedPerson
+    val automaticStartEnabled = remember(selectedPerson.id, automationRevision) { AutomaticShiftStartScheduler.enabledForPerson(localContext,selectedPerson.id) }
     val personWorkplaces = workspace.personWorkplaces
     val selectedWorkplace = workspace.selectedWorkplace
     val selectedId = workspace.selectedId
@@ -130,10 +131,10 @@ fun SmennikApp(
     val paymentsOfJob = workspace.paymentsOfJob
     // If the application stays open across the scheduled start time, refresh
     // the persisted timer immediately instead of relying on a background alarm.
-    LaunchedEffect(state.shifts, state.sessions, state.isLoading, state.loadingError, automaticStartEnabled) {
-        if (automaticStartEnabled && !state.isLoading && state.loadingError == null) {
+    LaunchedEffect(state.shifts, state.sessions, state.isLoading, state.loadingError, state.workplaces, automationRevision) {
+        if (!state.isLoading && state.loadingError == null) {
             val untilStart = millisUntilNextAutomaticStart(
-                state.shifts, state.sessions, System.currentTimeMillis(), ZoneId.systemDefault()
+                AutomaticShiftStartScheduler.eligible(localContext,state.shifts,state.workplaces), state.sessions, System.currentTimeMillis(), ZoneId.systemDefault()
             )
             if (untilStart != null) {
                 delay(untilStart)
@@ -324,16 +325,20 @@ fun SmennikApp(
                     route == AppRoute.PROFILE -> PremiumSettingsScreen(
                         isBusy = state.isBusy || automaticStartSaving,
                         automaticStartEnabled = automaticStartEnabled,
+                        person = selectedPerson, jobs = personWorkplaces,
+                        onAddPerson = { showAddPerson = true }, onRenamePerson = { showRenamePerson = true },
+                        onAddJob = { showAddWorkplace = true },
+                        onOpenJob = { id -> selectedWorkplaceId = id; navigate(AppRoute.INCOME) },
                         onAutomaticStartChange = { enabled ->
                             automaticStartSaving = true
                             scope.launch {
                                 try {
-                                    withContext(Dispatchers.IO) { AutomaticShiftStartScheduler.configure(localContext, enabled) }
+                                    withContext(Dispatchers.IO) { AutomaticShiftStartScheduler.configurePerson(localContext, selectedPerson.id, enabled) }
                                     onRetryLoad()
                                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                                 catch (e: Exception) { snackbarHostState.showSnackbar("Не удалось обновить автозапуск: ${e.message ?: "ошибка"}") }
                                 finally {
-                                    automaticStartEnabled = AutomaticShiftStartScheduler.enabled(localContext)
+                                    automationRevision++
                                     automaticStartSaving = false
                                 }
                             }
@@ -447,6 +452,7 @@ fun SmennikApp(
                             onImportBackup(uri).fold(
                                 onSuccess = { count ->
                                     restoreUri = null
+                                    automationRevision++
                                     snackbarHostState.showSnackbar("График восстановлен. Записей: $count.")
                                 },
                                 onFailure = { restoreError = "Не удалось восстановить копию: ${it.message ?: "ошибка файла"}" }
