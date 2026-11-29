@@ -150,7 +150,8 @@ data class ActualMonthSummary(
     val manualBonusesKopecks: Long = 0,
     val deductionsKopecks: Long = 0,
     val nightMinutes: Long = 0,
-    val overtimeMinutes: Long = 0
+    val overtimeMinutes: Long = 0,
+    val salaryKopecks: Long = 0L
 ) {
     val outstandingKopecks: Long get() = earnedKopecks - paidKopecks
 }
@@ -162,11 +163,14 @@ fun actualMonthSummary(
     month: YearMonth,
     nowMs: Long,
     workplace: Workplace? = null,
-    zone: ZoneId = ZoneId.systemDefault()
+    zone: ZoneId = ZoneId.systemDefault(),
+    includeSalary: Boolean = true
 ): ActualMonthSummary {
     val selected = sessions.filter { YearMonth.from(it.date) == month }
     val received = payments.filter { it.period == month }
-    val base = selected.sumOf { it.earnedKopecks(nowMs) }
+    val salary = if (includeSalary && workplace != null) accruedSalary(workplace,month,
+        Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()) else 0L
+    val base = selected.sumOf { it.earnedKopecks(nowMs) } + salary
     fun rules(s: WorkSession): SessionPayRules? = s.payRules ?: workplace?.sessionPayRules()
     val nightMins = selected.sumOf { s ->
         if ((rules(s)?.nightBonusPercent ?: 0) > 0) estimatedNightMinutes(s, nowMs, zone) else 0L
@@ -200,6 +204,6 @@ fun actualMonthSummary(
         baseKopecks = base, nightBonusKopecks = nightExtra,
         overtimeBonusKopecks = overtimeExtra, manualBonusesKopecks = bonuses,
         deductionsKopecks = deductions, nightMinutes = nightMins,
-        overtimeMinutes = overtimeMins
+        overtimeMinutes = overtimeMins, salaryKopecks = salary
     )
 }
