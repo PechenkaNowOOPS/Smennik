@@ -36,7 +36,7 @@ object MonthlyCsv {
         result.append(row("Остаток",money(actual.outstandingKopecks)))
         result.append(row(""))
         result.append(row("СМЕНЫ"))
-        result.append(row("Дата","Начало","Окончание","Перерыв (мин)","Отработано (мин)","Ставка, ₽/ч"))
+        result.append(row("Дата","Начало","Окончание","Перерыв (мин)","Отработано (мин)","Ставка, ₽/ч","Фиксированная часть, ₽","Основное начисление, ₽"))
         sessions.asSequence().filter { YearMonth.from(it.date) == month }
             .sortedBy { it.startedMs }.forEach { s ->
                 val finish = s.endedMs?.let { Instant.ofEpochMilli(it).atZone(zone).format(dateTime) }
@@ -47,7 +47,9 @@ object MonthlyCsv {
                     finish,
                     (s.totalPausedMs / 60_000).toString(),
                     s.workedMinutes(nowMs).toString(),
-                    money(s.hourlyKopecks)
+                    money(s.effectiveHourlyKopecks),
+                    money(s.fixedPayKopecks),
+                    money(s.earnedKopecks(nowMs))
                 ))
             }
         result.append(row(""))
