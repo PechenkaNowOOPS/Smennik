@@ -20,7 +20,8 @@ data class Workplace(
     val overtimeBonusPercent: Int = 0,
     val overtimeAfterMinutes: Int = 480,
     val monthlyGoalKopecks: Long = 0L,
-    val personId: Long = 1L
+    val personId: Long = 1L,
+    val tariffs: List<TariffVersion> = emptyList()
 ) {
     init {
         require(id > 0)
@@ -30,6 +31,7 @@ data class Workplace(
         require(overtimeAfterMinutes in 60..1440)
         require(monthlyGoalKopecks in 0..100_000_000_00L)
         require(personId > 0)
+        require(tariffs.size <= 365 && tariffs.distinctBy { it.effectiveDate }.size == tariffs.size)
     }
 }
 
