@@ -64,7 +64,7 @@ private enum class CalendarMode { MONTH, WEEK, DAY }
  * One calendar can show a chosen workplace or every workplace; every edit
  * carries an explicit workplace id, so there is no ambiguous cross-job write.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProfessionalCalendarScreen(
     shifts: List<WorkShift>,
@@ -96,6 +96,12 @@ fun ProfessionalCalendarScreen(
     val byDate = remember(visible) { visible.groupBy { it.date } }
     val currentMonth = YearMonth.from(focus)
     val monthSummary = monthlySummary(visible, currentMonth)
+    val nowMs = System.currentTimeMillis()
+    val monthActual = workplaces.filter { filterWorkplaceId == null || it.id == filterWorkplaceId }.map { job ->
+        actualMonthSummary(sessions.filter { it.workplaceId == job.id }, emptyList(), currentMonth, nowMs, job)
+    }
+    val actualMinutes = monthActual.sumOf { it.minutes }
+    val actualEarnings = monthActual.sumOf { it.earnedKopecks }
     val dates: List<LocalDate> = when (mode) {
         CalendarMode.MONTH -> monthGrid(currentMonth)
         CalendarMode.WEEK -> {
@@ -353,10 +359,15 @@ fun ProfessionalCalendarScreen(
         }
         Card(colors = CardDefaults.cardColors(containerColor = card)) {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                Text("План на месяц", fontWeight = FontWeight.SemiBold)
-                Text("${monthSummary.shifts} смен · ${monthSummary.hours} ч " +
-                    "${monthSummary.remainderMinutes} мин · ${moneyLabel(monthSummary.projectedKopecks)}",
-                    fontSize = 14.sp, color = accent)
+                Text("План и факт за месяц", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                Text("План: ${monthSummary.shifts} смен · ${monthSummary.hours} ч " +
+                    "${monthSummary.remainderMinutes} мин", fontSize = 13.sp, color = muted)
+                Text(moneyLabel(monthSummary.projectedKopecks), fontSize = 20.sp, color = accent)
+                HorizontalDivider(color = AmoledPalette.Border, modifier = Modifier.padding(vertical = 8.dp))
+                Text("Факт: ${monthActual.sumOf { it.completedSessions }} завершено · ${actualMinutes / 60} ч ${actualMinutes % 60} мин",
+                    fontSize = 13.sp, color = muted)
+                Text(moneyLabel(actualEarnings), color = AmoledPalette.Positive, fontSize = 20.sp)
+                Text("Начисления оценочные, выплаты учитываются в доходах.", color = muted, fontSize = 11.sp)
             }
         }
         if (filterWorkplaceId != null) OutlinedButton(
@@ -474,6 +485,14 @@ private fun BulkEditDialog(
                     supportingText = { Text("Положительное число — вперёд, отрицательное — назад") },
                     singleLine = true
                 )
+                if (moveMode) {
+                    val offset = offsetText.toLongOrNull()?.takeIf { it in -31L..31L && it != 0L }
+                    if (offset != null) {
+                        val sources = dates.toSet()
+                        val blocked = dates.count { val dest = it.plusDays(offset); dest !in sources && dest in existingDates }
+                        Text("Нет исходных записей: ${dates.size - occupied}. Занятые даты назначения: $blocked.", color = if (blocked > 0) amber else muted, fontSize = 12.sp)
+                    }
+                }
                 if (!moveMode) listOf(
                     DayType.WORK to "Рабочие смены",
                     DayType.OFF to "Выходные",
@@ -541,7 +560,7 @@ private fun BulkEditDialog(
                     } else {
                         val from = if (kind == DayType.WORK) parseTime(start) else 480
                         val until = if (kind == DayType.WORK) parseTime(finish) else 1200
-                        val rubles = pay.toLongOrNull()
+                        val rubles = if (kind == DayType.WORK) pay.toLongOrNull() else 0L
                         if (from == null || until == null || rubles == null ||
                             rubles !in 0..100_000) {
                             error = "Проверь время и ставку."
