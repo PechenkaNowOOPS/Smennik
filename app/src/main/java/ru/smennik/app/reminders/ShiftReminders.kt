@@ -113,6 +113,7 @@ object ShiftReminders {
         prefs.edit().putStringSet(SCHEDULED, ids).apply()
         // Automatic timers are independently configurable from optional notifications.
         AutomaticShiftStartScheduler.sync(app,shifts)
+        PaydayReminders.sync(app)
     }
 
     private fun alarmId(job: Long, date: LocalDate): Int =
@@ -173,6 +174,10 @@ class ReminderReceiver : BroadcastReceiver() {
                         date,
                         intent.getLongExtra("expected_start_ms", 0L)
                     )
+                } else if (intent.action == PaydayReminders.FIRE) {
+                    PaydayReminders.fire(context,intent.data?.pathSegments?.joinToString("/"))
+                } else if (intent.action == PaydayReminders.REFRESH) {
+                    PaydayReminders.sync(context)
                 } else if (intent.action == AutomaticShiftStartScheduler.START_ACTION) {
                     AutomaticShiftStartScheduler.catchUp(context)
                 } else if (intent.action in listOf(
