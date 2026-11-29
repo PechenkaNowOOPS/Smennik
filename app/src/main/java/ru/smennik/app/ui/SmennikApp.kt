@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ru.smennik.app.reminders.ShiftReminders
 import ru.smennik.app.reminders.AutomaticShiftStartScheduler
+import ru.smennik.app.reminders.PaydayReminders
 import ru.smennik.app.reminders.WorkdayNotifications
 import ru.smennik.app.widgets.ShiftWidgetUpdater
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -144,6 +145,25 @@ fun SmennikApp(
     }
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    var paydayEnabled by remember { mutableStateOf(PaydayReminders.enabled(localContext)) }
+    var paydaySaving by remember { mutableStateOf(false) }
+    fun configurePayday(value: Boolean) {
+        paydaySaving = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { PaydayReminders.configure(localContext,value) }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { snackbarHostState.showSnackbar("Не удалось настроить выплаты: ${e.message ?: "ошибка"}") }
+            finally {
+                paydayEnabled = PaydayReminders.enabled(localContext)
+                paydaySaving = false
+            }
+        }
+    }
+    val paydayPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) configurePayday(true)
+        else scope.launch { snackbarHostState.showSnackbar("Уведомления не разрешены Android.") }
+    }
     fun launchOperation(action: suspend () -> Result<Unit>) {
         scope.launch {
             action().fold(
@@ -323,7 +343,13 @@ fun SmennikApp(
                         onUpdateGoal = { amount -> onUpdateMonthlyGoal(selectedId,amount) }
                     )
                     route == AppRoute.PROFILE -> PremiumSettingsScreen(
-                        isBusy = state.isBusy || automaticStartSaving,
+                        isBusy = state.isBusy || automaticStartSaving || paydaySaving,
+                        paydayEnabled = paydayEnabled,
+                        onPaydayChange = { value ->
+                            if (value && android.os.Build.VERSION.SDK_INT >= 33 && !ShiftReminders.notificationsAllowed(localContext))
+                                paydayPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                            else configurePayday(value)
+                        },
                         automaticStartEnabled = automaticStartEnabled,
                         person = selectedPerson, jobs = personWorkplaces,
                         onAddPerson = { showAddPerson = true }, onRenamePerson = { showRenamePerson = true },
