@@ -29,6 +29,19 @@ fun validateBreaks(startMs: Long, endMs: Long, breaks: List<WorkBreak>) {
     require(unpaid < endMs-startMs) { "Неоплачиваемые перерывы не могут занимать всю смену." }
 }
 
+/** Rules captured when a session is created; old in-memory records may use the legacy fallback. */
+data class SessionPayRules(
+    val nightBonusPercent: Int,
+    val overtimeBonusPercent: Int,
+    val overtimeAfterMinutes: Int
+) {
+    init {
+        require(nightBonusPercent in 0..200 && overtimeBonusPercent in 0..200)
+        require(overtimeAfterMinutes in 60..1440)
+    }
+}
+fun Workplace.sessionPayRules() = SessionPayRules(nightBonusPercent, overtimeBonusPercent, overtimeAfterMinutes)
+
 /** Actual work is stored independently from the planned shifts, including across midnight. */
 data class WorkSession(
     val id: Long,
@@ -39,7 +52,8 @@ data class WorkSession(
     val totalPausedMs: Long = 0,
     val hourlyKopecks: Long = 35_000L,
     val workplaceId: Long = 1,
-    val breaks: List<WorkBreak> = emptyList()
+    val breaks: List<WorkBreak> = emptyList(),
+    val payRules: SessionPayRules? = null
 ) {
     init {
         require(id >= 0 && workplaceId > 0)
@@ -145,19 +159,25 @@ fun actualMonthSummary(
     val selected = sessions.filter { YearMonth.from(it.date) == month }
     val received = payments.filter { YearMonth.from(it.date) == month }
     val base = selected.sumOf { it.earnedKopecks(nowMs) }
-    val nightMins = if (workplace != null && workplace.nightBonusPercent > 0)
-        selected.sumOf { estimatedNightMinutes(it, nowMs, zone) } else 0L
-    val nightExtra = if (workplace == null) 0L else
-        selected.sumOf { s ->
-            estimatedNightMinutes(s, nowMs, zone) * s.hourlyKopecks *
-                workplace.nightBonusPercent / 6000L
-        }
-    val overtimeMins = if (workplace != null && workplace.overtimeBonusPercent > 0)
-        selected.sumOf { (it.workedMinutes(nowMs) - workplace.overtimeAfterMinutes).coerceAtLeast(0) }
-    else 0L
-    val overtimeExtra = if (workplace == null) 0L else selected.sumOf { s ->
-        (s.workedMinutes(nowMs) - workplace.overtimeAfterMinutes).coerceAtLeast(0) *
-            s.hourlyKopecks * workplace.overtimeBonusPercent / 6000L
+    fun rules(s: WorkSession): SessionPayRules? = s.payRules ?: workplace?.sessionPayRules()
+    val nightMins = selected.sumOf { s ->
+        if ((rules(s)?.nightBonusPercent ?: 0) > 0) estimatedNightMinutes(s, nowMs, zone) else 0L
+    }
+    val nightExtra = selected.sumOf { s ->
+        val rule = rules(s)
+        if (rule == null) 0L else estimatedNightMinutes(s, nowMs, zone) * s.hourlyKopecks *
+            rule.nightBonusPercent / 6000L
+    }
+    val overtimeMins = selected.sumOf { s ->
+        val rule = rules(s)
+        if (rule == null || rule.overtimeBonusPercent == 0) 0L
+        else (s.workedMinutes(nowMs) - rule.overtimeAfterMinutes).coerceAtLeast(0L)
+    }
+    val overtimeExtra = selected.sumOf { s ->
+        val rule = rules(s)
+        if (rule == null) 0L else
+            (s.workedMinutes(nowMs) - rule.overtimeAfterMinutes).coerceAtLeast(0L) *
+                s.hourlyKopecks * rule.overtimeBonusPercent / 6000L
     }
     val bonuses = received.filter { it.type == PaymentType.BONUS }.sumOf { it.amountKopecks }
     val deductions = received.filter { it.type == PaymentType.DEDUCTION }.sumOf { it.amountKopecks }
