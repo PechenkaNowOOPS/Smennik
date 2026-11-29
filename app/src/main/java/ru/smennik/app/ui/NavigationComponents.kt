@@ -99,11 +99,22 @@ internal fun PremiumNavIcon(index: Int, tint: Color) {
 }
 
 @Composable
-internal fun PremiumSettingsScreen(isBusy: Boolean, onReminders: () -> Unit, onExport: () -> Unit,
+internal fun PremiumSettingsScreen(isBusy: Boolean, automaticStartEnabled: Boolean,
+    onAutomaticStartChange: (Boolean) -> Unit, onReminders: () -> Unit, onExport: () -> Unit,
     onImport: () -> Unit, onAbout: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Настройки", fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
+        Text("Автоматизация", color = textMuted, fontSize = 13.sp)
+        Card(colors = CardDefaults.cardColors(containerColor = surface)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Автозапуск смен", modifier = Modifier.weight(1f), fontSize = 18.sp)
+                    Switch(checked = automaticStartEnabled, onCheckedChange = onAutomaticStartChange, enabled = !isBusy)
+                }
+                Text("Для всех профилей на устройстве. Отключение не завершает уже начатые смены. Напоминания настраиваются отдельно.", color = textMuted, fontSize = 13.sp)
+            }
+        }
         Text("Уведомления", color = textMuted, fontSize = 13.sp)
         Card(colors = CardDefaults.cardColors(containerColor = surface)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
