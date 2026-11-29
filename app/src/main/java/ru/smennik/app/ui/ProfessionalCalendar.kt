@@ -23,13 +23,13 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.max
 
-private val bg = Color(0xFF101418)
-private val card = Color(0xFF1B2229)
-private val accent = Color(0xFFB7F34B)
-private val muted = Color(0xFF9AA5AF)
+private val bg = AmoledPalette.Background
+private val card = AmoledPalette.Surface
+private val accent = AmoledPalette.Accent
+private val muted = AmoledPalette.Muted
 private val softRed = Color(0xFFFF8585)
 private val amber = Color(0xFFFFBF69)
-private val blue = Color(0xFF7EB8F0)
+private val blue = Color(0xFF75D9AE)
 private val violet = Color(0xFFC39DF4)
 private val ru = Locale("ru", "RU")
 private val monthTitle = DateTimeFormatter.ofPattern("LLLL yyyy", ru)
@@ -167,8 +167,8 @@ fun ProfessionalCalendarScreen(
                     week.forEach { day ->
                         val entries = byDate[day].orEmpty()
                         val active = entries.count { it.type == DayType.WORK }
-                        val baseColor = if (day in selected) Color(0xFF42552C) else
-                            if (day == LocalDate.now()) Color(0xFF293139) else card
+                        val baseColor = if (day in selected) AmoledPalette.Selected else
+                            if (day == LocalDate.now()) AmoledPalette.Raised else card
                         val highlighted = day in conflictingDays
                         Column(
                             Modifier.weight(1f).height(72.dp)
@@ -280,7 +280,7 @@ fun ProfessionalCalendarScreen(
                     (filterWorkplaceId == null || it.workplaceId == filterWorkplaceId)
                 }.sortedBy { it.startedMs }
                 if (actualDay.isNotEmpty()) {
-                    HorizontalDivider(color=Color(0xFF39443F))
+                    HorizontalDivider(color=AmoledPalette.Border)
                     Text("ФАКТИЧЕСКИ ОТРАБОТАНО",color=accent,
                         fontSize=12.sp,fontWeight=FontWeight.Bold)
                     actualDay.forEach { recorded ->
@@ -575,7 +575,7 @@ fun AllWorkStatisticsScreen(
                         Text(period.format(DateTimeFormatter.ofPattern("MMM yy",ru)),
                             Modifier.width(64.dp),fontSize=12.sp,color=muted)
                         Box(Modifier.weight(1f).height(13.dp)
-                            .background(Color(0xFF334039),RoundedCornerShape(5.dp))) {
+                            .background(AmoledPalette.Selected,RoundedCornerShape(5.dp))) {
                             if (value > 0) Box(
                                 Modifier.fillMaxWidth((value.toFloat()/maxValue).coerceIn(0f,1f))
                                     .fillMaxHeight()

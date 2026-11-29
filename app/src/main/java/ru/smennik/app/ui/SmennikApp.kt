@@ -13,6 +13,7 @@ import ru.smennik.app.widgets.ShiftWidgetUpdater
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -23,11 +24,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -46,10 +55,20 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val graphite = Color(0xFF101418)
-private val surface = Color(0xFF1B2229)
-private val lime = Color(0xFFB7F34B)
-private val textMuted = Color(0xFF9AA5AF)
+internal object AmoledPalette {
+    val Background = Color.Black
+    val Surface = Color(0xFF101114)
+    val Raised = Color(0xFF17191E)
+    val Accent = Color(0xFF82ABFF)
+    val Muted = Color(0xFFA4A8B3)
+    val Border = Color(0xFF32353D)
+    val Selected = Color(0xFF202D49)
+    val Positive = Color(0xFF75D9AE)
+}
+private val graphite = AmoledPalette.Background
+private val surface = AmoledPalette.Surface
+private val accentBlue = AmoledPalette.Accent
+private val textMuted = AmoledPalette.Muted
 private val russian = Locale("ru", "RU")
 private val dayFormatter = DateTimeFormatter.ofPattern("d MMMM, EEEE", russian)
 private val monthFormatter = DateTimeFormatter.ofPattern("LLLL yyyy", russian)
@@ -87,7 +106,7 @@ fun SmennikApp(
     onDeleteFinishedSession: suspend (Long) -> Result<Unit>,
     onExportCsv: suspend (Uri, Long, YearMonth) -> Result<Unit>
 ) {
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<LocalDate?>(null) }
     var showPatterns by remember { mutableStateOf(false) }
     var patternAnchor by remember { mutableStateOf(LocalDate.now()) }
@@ -103,7 +122,7 @@ fun SmennikApp(
     var selectedPersonId by remember {
         mutableLongStateOf(personPrefs.getLong("person_id",1L))
     }
-    var selectedWorkplaceId by remember { mutableLongStateOf(1L) }
+    var selectedWorkplaceId by rememberSaveable { mutableLongStateOf(1L) }
     var editingWorkplaceId by remember { mutableLongStateOf(1L) }
     val selectedPerson = state.persons.firstOrNull { it.id == selectedPersonId }
         ?: state.persons.firstOrNull()
@@ -164,25 +183,33 @@ fun SmennikApp(
     }
 
     MaterialTheme(colorScheme = darkColorScheme(
-        primary = lime, onPrimary = graphite,
+        primary = accentBlue, onPrimary = graphite,
         background = graphite, onBackground = Color.White,
         surface = surface, onSurface = Color.White,
-        surfaceVariant = Color(0xFF273139), onSurfaceVariant = textMuted
+        surfaceVariant = AmoledPalette.Raised, onSurfaceVariant = textMuted,
+        primaryContainer = AmoledPalette.Selected, onPrimaryContainer = Color.White,
+        secondaryContainer = AmoledPalette.Selected, onSecondaryContainer = Color.White,
+        outline = AmoledPalette.Border, outlineVariant = AmoledPalette.Border,
+        error = Color(0xFFFF8585)
+    ), shapes = Shapes(
+        extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(10.dp),
+        medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(22.dp),
+        extraLarge = RoundedCornerShape(28.dp)
     )) {
         Scaffold(
             containerColor = graphite,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
-                NavigationBar(containerColor = surface) {
-                    listOf("Главная", "Календарь", "Финансы", "Статистика").forEachIndexed { index, title ->
+                NavigationBar(containerColor = graphite, tonalElevation = 0.dp) {
+                    listOf("Сегодня", "График", "Финансы", "Отчёты", "Ещё").forEachIndexed { index, title ->
                         NavigationBarItem(
                             selected = tab == index,
                             onClick = { tab = index },
-                            icon = { Text(listOf("⌂", "▦", "₽", "▥")[index], fontSize = 22.sp) },
-                            label = { Text(title) },
+                            icon = { PremiumNavIcon(index, if (tab == index) accentBlue else textMuted) },
+                            label = { Text(title, fontSize = 11.sp, maxLines = 1) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = lime, selectedTextColor = lime,
-                                indicatorColor = Color(0xFF314129),
+                                selectedIconColor = accentBlue, selectedTextColor = accentBlue,
+                                indicatorColor = Color(0xFF202D49),
                                 unselectedIconColor = textMuted, unselectedTextColor = textMuted
                             )
                         )
@@ -192,65 +219,48 @@ fun SmennikApp(
         ) { padding ->
             Column(Modifier.padding(padding).fillMaxSize()) {
                 if (!state.isLoading && state.loadingError == null) {
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                            .padding(horizontal=14.dp,vertical=5.dp),
-                        horizontalArrangement=Arrangement.spacedBy(8.dp),
-                        verticalAlignment=Alignment.CenterVertically
-                    ) {
-                        Text("ЛЮДИ",fontSize=11.sp,color=textMuted,fontWeight=FontWeight.Bold)
-                        state.persons.forEach { person ->
-                            FilterChip(
-                                selected=selectedPerson.id==person.id,
-                                enabled=!state.isBusy,
-                                onClick={
-                                    selectedPersonId=person.id
-                                    personPrefs.edit().putLong("person_id",person.id).apply()
-                                    // Desktop widgets always reflect the selected person's data.
-                                    scope.launch {
-                                        withContext(Dispatchers.IO) {
-                                            ShiftWidgetUpdater.updateAll(localContext)
+                    if (tab != 4) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PremiumSelector("Профиль", selectedPerson.name,
+                                !state.isBusy, Modifier.weight(1f)) { close ->
+                                state.persons.forEach { person ->
+                                    DropdownMenuItem(
+                                        text = { Text(person.name, color = if (selectedPerson.id == person.id) accentBlue else Color.White) },
+                                        onClick = {
+                                            close()
+                                            selectedPersonId = person.id
+                                            personPrefs.edit().putLong("person_id", person.id).apply()
+                                            scope.launch { withContext(Dispatchers.IO) { ShiftWidgetUpdater.updateAll(localContext) } }
+                                            selectedWorkplaceId = state.workplaces.firstOrNull { it.personId == person.id }?.id ?: 1L
+                                            editing = null
+                                            showPatterns = false
                                         }
-                                    }
-                                    selectedWorkplaceId=state.workplaces.firstOrNull {
-                                        it.personId==person.id
-                                    }?.id ?: 1L
-                                    editing=null
-                                    showPatterns=false
-                                },
-                                label={Text(person.name)}
-                            )
+                                    )
+                                }
+                                HorizontalDivider(color = AmoledPalette.Border)
+                                DropdownMenuItem(text = { Text("Добавить человека") },
+                                    onClick = { close(); showAddPerson = true })
+                                DropdownMenuItem(text = { Text("Переименовать профиль") },
+                                    onClick = { close(); showRenamePerson = true })
+                            }
+                            PremiumSelector("Место работы", if (selectedId == 0L) "Все работы" else selectedWorkplace.name,
+                                !state.isBusy, Modifier.weight(1f)) { close ->
+                                if (tab == 1 || tab == 3) {
+                                    DropdownMenuItem(text = { Text("Все работы", color = if (selectedId == 0L) accentBlue else Color.White) },
+                                        onClick = { close(); selectedWorkplaceId = 0L })
+                                }
+                                personWorkplaces.forEach { job ->
+                                    DropdownMenuItem(text = { Text(job.name, color = if (selectedId == job.id) accentBlue else Color.White) },
+                                        onClick = { close(); selectedWorkplaceId = job.id })
+                                }
+                                HorizontalDivider(color = AmoledPalette.Border)
+                                DropdownMenuItem(text = { Text("Добавить работу") },
+                                    onClick = { close(); showAddWorkplace = true })
+                            }
                         }
-                        TextButton(onClick={showAddPerson=true},enabled=!state.isBusy) {
-                            Text("+ Человек",color=lime)
-                        }
-                        TextButton(onClick={showRenamePerson=true},enabled=!state.isBusy) {
-                            Text("✎",color=lime)
-                        }
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 14.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (tab == 1 || tab == 3) {
-                            FilterChip(selected = selectedId == 0L,
-                                onClick = { selectedWorkplaceId = 0L },
-                                label = { Text("Все работы") })
-                        }
-                        personWorkplaces.forEach { job ->
-                            FilterChip(
-                                selected = selectedId == job.id,
-                                onClick = { selectedWorkplaceId = job.id },
-                                label = { Text(job.name) },
-                                enabled = !state.isBusy
-                            )
-                        }
-                        TextButton(
-                            onClick = { showAddWorkplace = true },
-                            enabled = !state.isBusy
-                        ) { Text("+ Работа", color = lime) }
                     }
                 }
                 when {
@@ -272,13 +282,7 @@ fun SmennikApp(
                         onEdit = { editingWorkplaceId = selectedId; editing = it },
                         onRepeatShift = { copy -> launchOperation { onSave(copy) } },
                         onCalendar = { tab = 1 },
-                        onAbout = { showAbout = true },
-                        onReminders = { showReminders = true },
-                        onPattern = { patternAnchor = LocalDate.now(); showPatterns = true },
-                        onExport = {
-                            exportLauncher.launch("smennik-backup-${LocalDate.now()}.json")
-                        },
-                        onImport = { importLauncher.launch(arrayOf("application/json", "text/*")) }
+                        onPattern = { patternAnchor = LocalDate.now(); showPatterns = true }
                     )
                     tab == 1 -> ProfessionalCalendarScreen(
                         shifts = personShifts,
@@ -304,6 +308,13 @@ fun SmennikApp(
                             onUpdatePayRules(selectedId, night, extra, limit)
                         },
                         onUpdateGoal = { amount -> onUpdateMonthlyGoal(selectedId,amount) }
+                    )
+                    tab == 4 -> PremiumSettingsScreen(
+                        isBusy = state.isBusy,
+                        onReminders = { showReminders = true },
+                        onExport = { exportLauncher.launch("smennik-backup-${LocalDate.now()}.json") },
+                        onImport = { importLauncher.launch(arrayOf("application/json", "text/*")) },
+                        onAbout = { showAbout = true }
                     )
                     else -> if (selectedId == 0L) AllWorkStatisticsScreen(
                         shifts = personShifts,
@@ -480,6 +491,7 @@ private fun AddWorkplaceDialog(
 private data class VersionNote(val name: String, val notes: String)
 
 private val versionHistory = listOf(
+    VersionNote("0.11.0-alpha.2", "Premium AMOLED: чёрный интерфейс, новый таймер, сводка доходов и настройки."),
     VersionNote("0.10.1", "Автоматический старт таймера в момент начала смены по графику."),
     VersionNote("0.10.0", "Несколько человек на одном устройстве, независимые графики и учёт."),
     VersionNote("0.9.1", "Обратный отсчёт до конца смены с поддержкой ночных и суточных графиков."),
@@ -512,7 +524,7 @@ private fun AboutDialog(onDismiss: () -> Unit) {
                 modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("СМЕННИК", color = lime, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                Text("СМЕННИК", color = accentBlue, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                 Text(
                     "Версия ${BuildConfig.VERSION_NAME} · сборка ${BuildConfig.VERSION_CODE}",
                     fontWeight = FontWeight.SemiBold, fontSize = 17.sp
@@ -521,15 +533,15 @@ private fun AboutDialog(onDismiss: () -> Unit) {
                     "Офлайн-планировщик рабочих смен. Данные хранятся на телефоне.",
                     color = textMuted, fontSize = 13.sp
                 )
-                HorizontalDivider(color = Color(0xFF34404A))
+                HorizontalDivider(color = Color(0xFF32353D))
                 Text("История обновлений", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 versionHistory.forEach { entry ->
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("v${entry.name}", color = lime, fontWeight = FontWeight.Bold)
+                        Text("v${entry.name}", color = accentBlue, fontWeight = FontWeight.Bold)
                         Text(entry.notes, fontSize = 13.sp)
                     }
                 }
-                HorizontalDivider(color = Color(0xFF34404A))
+                HorizontalDivider(color = Color(0xFF32353D))
                 Text(
                     "Перед переустановкой приложения сохраните JSON-копию графика. " +
                         "Обновления поверх предыдущих версий требуют одинакового сертификата подписи.",
@@ -540,7 +552,7 @@ private fun AboutDialog(onDismiss: () -> Unit) {
         confirmButton = {
             Button(
                 onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(containerColor = lime, contentColor = graphite)
+                colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = graphite)
             ) { Text("Готово") }
         }
     )
@@ -549,7 +561,7 @@ private fun AboutDialog(onDismiss: () -> Unit) {
 @Composable
 private fun LoadingScreen() {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        CircularProgressIndicator(color = lime)
+        CircularProgressIndicator(color = accentBlue)
         Spacer(Modifier.height(14.dp))
         Text("Загружаю график…", color = textMuted)
     }
@@ -566,7 +578,7 @@ private fun LoadErrorScreen(message: String, onRetry: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         Text(message, color = textMuted, textAlign = TextAlign.Center)
         Spacer(Modifier.height(16.dp))
-        Button(onClick = onRetry, colors = ButtonDefaults.buttonColors(containerColor = lime, contentColor = graphite)) {
+        Button(onClick = onRetry, colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = graphite)) {
             Text("Повторить")
         }
     }
@@ -587,11 +599,7 @@ private fun HomeScreen(
     onEdit: (LocalDate) -> Unit,
     onRepeatShift: (WorkShift) -> Unit,
     onCalendar: () -> Unit,
-    onAbout: () -> Unit,
-    onReminders: () -> Unit,
-    onPattern: () -> Unit,
-    onExport: () -> Unit,
-    onImport: () -> Unit
+    onPattern: () -> Unit
 ) {
     val activeSession = sessions.firstOrNull { it.isRunning }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -631,77 +639,30 @@ private fun HomeScreen(
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
     ) {
-        Spacer(Modifier.height(28.dp))
-        Text("СМЕННИК", color = lime, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-        Text("Мой рабочий день", fontSize = 29.sp, fontWeight = FontWeight.Bold)
-        Text(today.format(dayFormatter).replaceFirstChar { it.uppercase(russian) }, color = textMuted)
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(10.dp))
+        Text(today.format(dayFormatter).replaceFirstChar { it.uppercase(russian) }, color = textMuted, fontSize = 13.sp)
+        Text("Сегодня", fontSize = 34.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp)
+        Spacer(Modifier.height(14.dp))
 
-        Card(colors = CardDefaults.cardColors(containerColor = surface), shape = RoundedCornerShape(24.dp)) {
-            Column(Modifier.fillMaxWidth().padding(24.dp)) {
-                Text(
-                    when {
-                        active != null && active.date.isBefore(today) -> "●  ПРОДОЛЖАЕТСЯ НОЧНАЯ СМЕНА"
-                        currentShift != null -> "●  СЕГОДНЯ РАБОТА"
-                        todayEntry?.type == DayType.OFF -> "●  СЕГОДНЯ ВЫХОДНОЙ"
-                        else -> "●  ГРАФИК НЕ ЗАДАН"
-                    },
-                    color = if (currentShift != null) lime else textMuted,
-                    fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Spacer(Modifier.height(18.dp))
-                Text(
-                    when {
-                        currentShift != null -> "${displayTime(currentShift.startMinutes)} — ${displayTime(currentShift.endMinutes)}"
-                        todayEntry?.type == DayType.OFF -> "Свободный день"
-                        else -> "Нет записи на сегодня"
-                    },
-                    fontSize = 26.sp, fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    when {
-                        currentShift != null -> "${currentShift.durationMinutes / 60} ч ${currentShift.durationMinutes % 60} мин · прогноз ${rubles(currentShift.projectedKopecks)}"
-                        nextShift != null -> "Следующая смена ${nextShift.date.format(dayFormatter)}"
-                        else -> "Добавь смену или создай рабочий график"
-                    }, color = textMuted
-                )
-                Spacer(Modifier.height(20.dp))
-                Button(
-                    onClick = { onEdit(currentShift?.date ?: today) },
-                    colors = ButtonDefaults.buttonColors(containerColor = lime, contentColor = graphite),
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text(if (currentShift == null) "+ Добавить смену" else "Изменить смену") }
-            }
-        }
-
-        if (todayEntry == null && previousWorkShift != null) {
-            Spacer(Modifier.height(10.dp))
-            OutlinedButton(
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !isBusy,
-                onClick = { repeatCandidate = previousWorkShift }) {
-                Text("↻ Повторить последнюю смену на сегодня", color = lime)
-            }
-        }
-        Spacer(Modifier.height(16.dp))
         Card(
             colors = CardDefaults.cardColors(containerColor = surface),
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp)
+            shape = RoundedCornerShape(28.dp),
+            border = BorderStroke(1.dp, AmoledPalette.Border)
         ) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("ФАКТИЧЕСКОЕ ВРЕМЯ", color = lime, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Рабочее время", color = textMuted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 if (activeSession == null) {
-                    Text("Учёт времени не запущен", fontWeight = FontWeight.SemiBold)
-                    Text("По графику таймер включается сам в момент начала смены, " +
-                        "даже если приложение закрыто. Вручную запускать необязательно.",
+                    Text("Смена не начата", fontWeight = FontWeight.SemiBold, fontSize = 24.sp)
+                    Text("Таймер запускается по графику, " +
+                        "Android может задерживать фоновый запуск.",
                         color = textMuted, fontSize = 13.sp)
                     Button(
                         enabled = !isBusy && !activeElsewhere,
                         onClick = { onStartWork(currentShift?.date ?: today,
                             currentShift?.hourlyKopecks ?: defaultRate) },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = lime, contentColor = graphite)
+                        colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = graphite)
                     ) { Text("▶ Начать рабочую смену") }
                     if (activeElsewhere) Text(
                         "Сначала завершите активную смену на другом месте работы.",
@@ -711,7 +672,7 @@ private fun HomeScreen(
                         color = textMuted, fontSize = 12.sp)
                 } else {
                     Text(if (activeSession.isPaused) "● ПЕРЕРЫВ" else "● СМЕНА ИДЁТ",
-                        color = if (activeSession.isPaused) Color(0xFFFFC47A) else lime,
+                        color = if (activeSession.isPaused) Color(0xFFFFC47A) else accentBlue,
                         fontWeight = FontWeight.Bold)
                     val countedMs = (nowMs - activeSession.startedMs -
                         activeSession.totalPausedMs -
@@ -719,18 +680,45 @@ private fun HomeScreen(
                         .coerceAtLeast(0L)
                     val workedSeconds = countedMs / 1000L
                     val mins = workedSeconds / 60L
-                    Text(
-                        "%02d:%02d:%02d".format(
-                            workedSeconds / 3600L,
-                            (workedSeconds / 60L) % 60L, workedSeconds % 60L),
-                        fontSize = 38.sp, color = lime, fontWeight = FontWeight.ExtraBold
-                    )
+                    val matchingPlan = plannedShiftForSession(shifts, activeSession)
+                    val progress = matchingPlan?.let {
+                        (mins.toFloat() / it.durationMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    }
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(208.dp), contentAlignment = Alignment.Center) {
+                            if (progress != null) {
+                                CircularProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier.fillMaxSize(),
+                                    color = accentBlue, trackColor = AmoledPalette.Border,
+                                    strokeWidth = 6.dp
+                                )
+                            } else {
+                                Canvas(Modifier.fillMaxSize()) {
+                                    drawCircle(AmoledPalette.Border, radius = size.minDimension / 2 - 3.dp.toPx(),
+                                        style = Stroke(width = 2.dp.toPx()))
+                                }
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("%02d:%02d:%02d".format(workedSeconds / 3600L,
+                                    (workedSeconds / 60L) % 60L, workedSeconds % 60L),
+                                    fontSize = 30.sp, fontFamily = FontFamily.Monospace,
+                                    color = Color.White, fontWeight = FontWeight.Medium)
+                                Text("Отработано", color = textMuted, fontSize = 12.sp)
+                            }
+                        }
+                    }
                     Text("Начало: ${Instant.ofEpochMilli(activeSession.startedMs)
                         .atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))}",
-                        color = textMuted, fontSize = 13.sp)
-                    Text("Заработано: ${rubles(activeSession.earnedKopecks(nowMs))}",
-                        color = lime, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    val matchingPlan = plannedShiftForSession(shifts, activeSession)
+                        color = textMuted, fontSize = 12.sp)
+                    Surface(color = AmoledPalette.Raised, shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text("Заработано за смену", color = textMuted, fontSize = 12.sp)
+                            Text(rubles(activeSession.earnedKopecks(nowMs)), color = AmoledPalette.Positive,
+                                fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                     if (matchingPlan != null) {
                         val countdown = shiftEndCountdown(
                             matchingPlan, nowMs, ZoneId.systemDefault()
@@ -758,9 +746,10 @@ private fun HomeScreen(
                                             countdown.overdueSeconds else countdown.remainingSeconds
                                     ),
                                     color = if (countdown.isFinishedBySchedule)
-                                        Color(0xFFFFC47A) else lime,
-                                    fontSize = 34.sp,
-                                    fontWeight = FontWeight.ExtraBold
+                                        Color(0xFFFFC47A) else accentBlue,
+                                    fontSize = 26.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Medium
                                 )
                                 Text(
                                     if (countdown.isFinishedBySchedule)
@@ -783,7 +772,7 @@ private fun HomeScreen(
                         LinearProgressIndicator(
                             progress = { (mins.toFloat() / limit.coerceAtLeast(1)).coerceIn(0f,1f) },
                             modifier = Modifier.fillMaxWidth(),
-                            color = lime
+                            color = accentBlue
                         )
                         val diff = mins - limit
                         Text(
@@ -802,13 +791,13 @@ private fun HomeScreen(
                         OutlinedButton(enabled = !isBusy,
                             onClick = { onTogglePause(activeSession.id) },
                             modifier = Modifier.weight(1f)) {
-                            Text(if (activeSession.isPaused) "▶ Продолжить" else "Ⅱ Перерыв", color = lime)
+                            Text(if (activeSession.isPaused) "Продолжить" else "Перерыв", color = accentBlue)
                         }
                         Button(enabled = !isBusy,
                             onClick = { onFinishWork(activeSession.id) },
                             modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = lime, contentColor = graphite)
-                        ) { Text("■ Завершить") }
+                            colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = graphite)
+                        ) { Text("Завершить") }
                     }
                     if (!WorkdayNotifications.allowed(notificationContext) &&
                         Build.VERSION.SDK_INT >= 33) {
@@ -819,10 +808,101 @@ private fun HomeScreen(
                                     Manifest.permission.POST_NOTIFICATIONS
                                 )
                             }
-                        ) { Text("Разрешить управление через уведомления", color = lime) }
+                        ) { Text("Разрешить управление через уведомления", color = accentBlue) }
                     } else Text(
                         "Пауза, продолжение и завершение доступны из уведомления Android.",
                         color = textMuted,fontSize = 12.sp
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = surface), shape = RoundedCornerShape(24.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text(
+                    when {
+                        active != null && active.date.isBefore(today) -> "●  ПРОДОЛЖАЕТСЯ НОЧНАЯ СМЕНА"
+                        currentShift != null -> "●  СЕГОДНЯ РАБОТА"
+                        todayEntry?.type == DayType.OFF -> "●  СЕГОДНЯ ВЫХОДНОЙ"
+                        else -> "●  ГРАФИК НЕ ЗАДАН"
+                    },
+                    color = if (currentShift != null) accentBlue else textMuted,
+                    fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    when {
+                        currentShift != null -> "${displayTime(currentShift.startMinutes)} — ${displayTime(currentShift.endMinutes)}"
+                        todayEntry?.type == DayType.OFF -> "Свободный день"
+                        else -> "Нет записи на сегодня"
+                    },
+                    fontSize = 26.sp, fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    when {
+                        currentShift != null -> "${currentShift.durationMinutes / 60} ч ${currentShift.durationMinutes % 60} мин · прогноз ${rubles(currentShift.projectedKopecks)}"
+                        nextShift != null -> "Следующая смена ${nextShift.date.format(dayFormatter)}"
+                        else -> "Добавь смену или создай рабочий график"
+                    }, color = textMuted
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { onEdit(currentShift?.date ?: today) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (currentShift == null) "+ Добавить смену" else "Изменить смену") }
+            }
+        }
+
+        if (todayEntry == null && previousWorkShift != null) {
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !isBusy,
+                onClick = { repeatCandidate = previousWorkShift }) {
+                Text("↻ Повторить последнюю смену на сегодня", color = accentBlue)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(24.dp))
+        Text("Этот месяц", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(12.dp))
+        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = surface),
+            border = BorderStroke(1.dp, AmoledPalette.Border)) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Фактически заработано", color = textMuted, fontSize = 13.sp)
+                Text(rubles(actualSummary.earnedKopecks), color = Color.White,
+                    fontWeight = FontWeight.SemiBold, fontSize = 34.sp)
+                Text("${actualSummary.completedSessions} завершённых смен · ${actualSummary.minutes / 60} ч ${actualSummary.minutes % 60} мин",
+                    color = textMuted, fontSize = 12.sp)
+                HorizontalDivider(color = AmoledPalette.Border)
+                Text("Прогноз по графику", color = textMuted, fontSize = 12.sp)
+                Text(rubles(summary.projectedKopecks), color = accentBlue,
+                    fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
+                val earnedDiff = actualSummary.earnedKopecks - summary.projectedKopecks
+                Text(if (earnedDiff >= 0) "Отклонение: +${rubles(earnedDiff)}"
+                    else "Отклонение: −${rubles(-earnedDiff)}", color = textMuted, fontSize = 12.sp)
+                Text("Без вычета выплат из прогноза", color = textMuted, fontSize = 12.sp)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Metric("Смены по плану", summary.shifts.toString(), Modifier.weight(1f))
+            Metric("Часы по плану", "${summary.hours} ч ${summary.remainderMinutes} мин", Modifier.weight(1f))
+        }
+        if (goal > 0L) {
+            Spacer(Modifier.height(12.dp))
+            Card(colors = CardDefaults.cardColors(containerColor = surface),
+                modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("ЦЕЛЬ НА МЕСЯЦ", color = textMuted, fontSize = 12.sp)
+                    val progress = GoalProgress(actualSummary.earnedKopecks,goal)
+                    Text("${progress.progressPercent}% · осталось ${rubles(progress.remainingKopecks)}",
+                        color = accentBlue, fontWeight = FontWeight.Bold)
+                    LinearProgressIndicator(
+                        progress = { (progress.progressPercent / 100f).coerceIn(0f,1f) },
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
@@ -850,102 +930,17 @@ private fun HomeScreen(
                         Text("${displayTime(shift.startMinutes)} — ${displayTime(shift.endMinutes)}",
                             color = textMuted, fontSize = 13.sp)
                     }
-                    Text(rubles(shift.projectedKopecks), color = lime, fontWeight = FontWeight.Bold)
+                    Text(rubles(shift.projectedKopecks), color = accentBlue, fontWeight = FontWeight.Bold)
                 }
             }
         }
-        Spacer(Modifier.height(24.dp))
-        Text("Этот месяц", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Metric("Смены", summary.shifts.toString(), Modifier.weight(1f))
-            Metric("Часы", "${summary.hours} ч ${summary.remainderMinutes} мин", Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(12.dp))
-        Card(colors = CardDefaults.cardColors(containerColor = surface), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(20.dp)) {
-                Text("ПРОГНОЗ ДОХОДА", color = textMuted, fontSize = 12.sp, letterSpacing = 1.sp)
-                Spacer(Modifier.height(8.dp))
-                Text(rubles(summary.projectedKopecks), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = lime)
-                Text("По запланированным сменам · без учёта выплат", color = textMuted, fontSize = 12.sp)
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Card(colors = CardDefaults.cardColors(containerColor = surface),
-            modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp)) {
-                Text("ФАКТИЧЕСКИ ЗАРАБОТАНО", color = textMuted, fontSize = 12.sp)
-                Text(rubles(actualSummary.earnedKopecks), color = lime, fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold)
-                Text("${actualSummary.completedSessions} завершённых смен · " +
-                    "${actualSummary.minutes / 60} ч ${actualSummary.minutes % 60} мин",
-                    color = textMuted, fontSize = 12.sp)
-                val earnedDiff = actualSummary.earnedKopecks - summary.projectedKopecks
-                Text("План/факт: ${rubles(summary.projectedKopecks)} / " +
-                    "${rubles(actualSummary.earnedKopecks)}",
-                    color = textMuted, fontSize = 12.sp)
-                Text(if (earnedDiff >= 0) "Отклонение: +${rubles(earnedDiff)}"
-                    else "Отклонение: −${rubles(-earnedDiff)}",
-                    color = if (earnedDiff >= 0) lime else Color(0xFFFFC47A),
-                    fontSize = 13.sp)
-            }
-        }
-        if (goal > 0L) {
-            Spacer(Modifier.height(12.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = surface),
-                modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text("ЦЕЛЬ НА МЕСЯЦ", color = textMuted, fontSize = 12.sp)
-                    val progress = GoalProgress(actualSummary.earnedKopecks,goal)
-                    Text("${progress.progressPercent}% · осталось ${rubles(progress.remainingKopecks)}",
-                        color = lime, fontWeight = FontWeight.Bold)
-                    LinearProgressIndicator(
-                        progress = { (progress.progressPercent / 100f).coerceIn(0f,1f) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(20.dp))
-        OutlinedButton(onClick = onReminders, modifier = Modifier.fillMaxWidth(),
-            border = BorderStroke(1.dp, Color(0xFF5A6A76))) {
-            Text("🔔 Напоминания о сменах", color = lime)
-        }
-        Text("Виджеты «Ближайшая смена» и «Заработок» добавляются через меню " +
-            "виджетов рабочего стола Android.", color = textMuted,
-            fontSize = 12.sp)
-        Spacer(Modifier.height(12.dp))
-        OutlinedButton(onClick = onPattern, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, lime)) {
-            Text("⚡ Создать график 2/2, 3/3…", color = lime)
-        }
-        Spacer(Modifier.height(12.dp))
-        Card(colors = CardDefaults.cardColors(containerColor = surface), shape = RoundedCornerShape(18.dp)) {
-            Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                Text("Резервная копия", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Spacer(Modifier.height(4.dp))
-                Text("Сохрани график в файл или восстанови его на этом устройстве.", color = textMuted, fontSize = 13.sp)
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onExport, enabled = !isBusy, modifier = Modifier.weight(1f)) {
-                        Text("Экспорт JSON", color = lime)
-                    }
-                    OutlinedButton(onClick = onImport, enabled = !isBusy, modifier = Modifier.weight(1f)) {
-                        Text("Импорт JSON", color = lime)
-                    }
-                }
-            }
+        Spacer(Modifier.height(16.dp))
+        OutlinedButton(onClick = onPattern, modifier = Modifier.fillMaxWidth()) {
+            Text("Создать график")
         }
         TextButton(onClick = onCalendar, modifier = Modifier.fillMaxWidth()) {
-            Text("Открыть календарь →", color = Color.White)
+            Text("Открыть календарь")
         }
-        TextButton(onClick = onAbout, modifier = Modifier.fillMaxWidth()) {
-            Text("О приложении · История версий", color = lime)
-        }
-        Text(
-            "Версия ${BuildConfig.VERSION_NAME} · сборка ${BuildConfig.VERSION_CODE}",
-            modifier = Modifier.fillMaxWidth(),
-            color = textMuted, fontSize = 12.sp, textAlign = TextAlign.Center
-        )
         Spacer(Modifier.height(16.dp))
     }
     repeatCandidate?.let { source ->
@@ -967,6 +962,78 @@ private fun HomeScreen(
                 TextButton(onClick = { repeatCandidate = null }) { Text("Отмена") }
             }
         )
+    }
+}
+
+@Composable
+private fun PremiumSelector(label: String, value: String, enabled: Boolean,
+    modifier: Modifier = Modifier, content: @Composable (() -> Unit) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier) {
+        OutlinedButton(onClick = { expanded = true }, enabled = enabled,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+            border = BorderStroke(1.dp, AmoledPalette.Border),
+            shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(10.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(label, color = textMuted, fontSize = 11.sp)
+                Text(value, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.Medium, fontSize = 13.sp)
+            }
+            Text("⌄", color = accentBlue, fontSize = 18.sp)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            content { expanded = false }
+        }
+    }
+}
+
+@Composable
+private fun PremiumNavIcon(index: Int, tint: Color) {
+    Canvas(Modifier.size(24.dp)) {
+        val u = size.width / 24f
+        val stroke = 1.7.dp.toPx()
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+            drawLine(tint, Offset(x1*u,y1*u), Offset(x2*u,y2*u), stroke, StrokeCap.Round)
+        fun rect(x: Float, y: Float, w: Float, h: Float, r: Float = 2f) =
+            drawRoundRect(tint, Offset(x*u,y*u), Size(w*u,h*u), CornerRadius(r*u), style = Stroke(stroke))
+        when(index) {
+            0 -> { line(3f,11f,12f,3f); line(12f,3f,21f,11f); line(5f,10f,5f,21f)
+                line(19f,10f,19f,21f); line(5f,21f,19f,21f); rect(10f,14f,4f,7f,0f) }
+            1 -> { rect(3f,5f,18f,16f); line(3f,10f,21f,10f); line(8f,3f,8f,7f); line(16f,3f,16f,7f)
+                for(x in listOf(8f,12f,16f)) drawCircle(tint, u, Offset(x*u,15f*u)) }
+            2 -> { rect(3f,5f,18f,15f); line(4f,9f,20f,9f); rect(14f,12f,7f,5f); drawCircle(tint,u,Offset(17f*u,14.5f*u)) }
+            3 -> { line(4f,20f,21f,20f); line(7f,17f,7f,11f); line(12f,17f,12f,7f); line(17f,17f,17f,3f) }
+            else -> for(x in listOf(5f,12f,19f)) drawCircle(tint,1.6f*u,Offset(x*u,12f*u))
+        }
+    }
+}
+
+@Composable
+private fun PremiumSettingsScreen(isBusy: Boolean, onReminders: () -> Unit, onExport: () -> Unit,
+    onImport: () -> Unit, onAbout: () -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("Настройки", fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
+        Text("Уведомления", color = textMuted, fontSize = 13.sp)
+        Card(colors = CardDefaults.cardColors(containerColor = surface)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Напоминания о сменах", fontSize = 18.sp)
+                Text("Виджеты ближайшей смены и заработка доступны в меню рабочего стола Android.", color = textMuted)
+                OutlinedButton(onClick = onReminders, modifier = Modifier.fillMaxWidth()) { Text("Настроить") }
+            }
+        }
+        Text("Хранилище", color = textMuted, fontSize = 13.sp)
+        Card(colors = CardDefaults.cardColors(containerColor = surface)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Резервная копия", fontSize = 18.sp)
+                Text("Графики, фактические смены и выплаты хранятся на устройстве.", color = textMuted)
+                Button(onClick = onExport, enabled = !isBusy, modifier = Modifier.fillMaxWidth()) { Text("Экспорт JSON") }
+                OutlinedButton(onClick = onImport, enabled = !isBusy, modifier = Modifier.fillMaxWidth()) { Text("Восстановить из JSON") }
+            }
+        }
+        TextButton(onClick = onAbout, modifier = Modifier.fillMaxWidth()) { Text("О приложении · История версий") }
+        Text("Сменник ${BuildConfig.VERSION_NAME} · ${BuildConfig.VERSION_CODE}", color = textMuted,
+            fontSize = 12.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
     }
 }
 
@@ -1007,11 +1074,11 @@ private fun CalendarScreen(
         Text("Календарь смен", fontWeight = FontWeight.Bold, fontSize = 27.sp)
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { month = month.minusMonths(1) }) { Text("‹", fontSize = 28.sp, color = lime) }
+            TextButton(onClick = { month = month.minusMonths(1) }) { Text("‹", fontSize = 28.sp, color = accentBlue) }
             Text(month.format(monthFormatter).replaceFirstChar { it.uppercase(russian) },
                 modifier = Modifier.weight(1f), textAlign = TextAlign.Center,
                 fontSize = 19.sp, fontWeight = FontWeight.Bold)
-            TextButton(onClick = { month = month.plusMonths(1) }) { Text("›", fontSize = 28.sp, color = lime) }
+            TextButton(onClick = { month = month.plusMonths(1) }) { Text("›", fontSize = 28.sp, color = accentBlue) }
         }
         Spacer(Modifier.height(12.dp))
         Row {
@@ -1030,19 +1097,19 @@ private fun CalendarScreen(
                     Column(
                         modifier = Modifier.weight(1f).height(60.dp)
                             .background(
-                                if (working && isThisMonth) Color(0xFF304326)
-                                else if (date == today) Color(0xFF293139) else surface,
+                                if (working && isThisMonth) Color(0xFF202D49)
+                                else if (date == today) Color(0xFF20232B) else surface,
                                 RoundedCornerShape(11.dp)
                             ).clickable { month = YearMonth.from(date); onEdit(date) }.padding(top = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(date.dayOfMonth.toString(),
-                            color = if (!isThisMonth) Color(0xFF59646F) else if (working) lime else Color.White,
+                            color = if (!isThisMonth) Color(0xFF59646F) else if (working) accentBlue else Color.White,
                             fontWeight = if (working || date == today) FontWeight.Bold else FontWeight.Normal)
                         when {
                             isThisMonth && date in activeDates -> Text("▶", color = Color(0xFFFFC47A), fontSize = 11.sp)
-                            isThisMonth && date in completedDates -> Text("✓", color = lime, fontSize = 11.sp)
-                            working -> Text("●", color = lime, fontSize = 11.sp)
+                            isThisMonth && date in completedDates -> Text("✓", color = accentBlue, fontSize = 11.sp)
+                            working -> Text("●", color = accentBlue, fontSize = 11.sp)
                             shift?.type == DayType.OFF && isThisMonth -> Text("—", color = textMuted, fontSize = 11.sp)
                         }
                     }
@@ -1051,26 +1118,26 @@ private fun CalendarScreen(
         }
         Spacer(Modifier.height(18.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("● Рабочий", color = lime, fontSize = 13.sp)
+            Text("● Рабочий", color = accentBlue, fontSize = 13.sp)
             Spacer(Modifier.width(14.dp))
             Text("— Выходной", color = textMuted, fontSize = 13.sp)
             Spacer(Modifier.width(10.dp))
-            Text("✓ Учтена", color = lime, fontSize = 13.sp)
+            Text("✓ Учтена", color = accentBlue, fontSize = 13.sp)
         }
         Spacer(Modifier.height(20.dp))
         Card(colors = CardDefaults.cardColors(containerColor = surface)) {
             Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column { Text("СМЕН", color = textMuted, fontSize = 12.sp); Text(summary.shifts.toString(), fontSize = 25.sp) }
                 Column { Text("ЧАСОВ", color = textMuted, fontSize = 12.sp); Text("${summary.hours} ч ${summary.remainderMinutes} мин", fontSize = 19.sp) }
-                Column { Text("ПРОГНОЗ", color = textMuted, fontSize = 12.sp); Text(rubles(summary.projectedKopecks), fontSize = 20.sp, color = lime) }
+                Column { Text("ПРОГНОЗ", color = textMuted, fontSize = 12.sp); Text(rubles(summary.projectedKopecks), fontSize = 20.sp, color = accentBlue) }
             }
         }
         Spacer(Modifier.height(14.dp))
-        Button(onClick = { onEdit(today) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = lime, contentColor = graphite)) {
+        Button(onClick = { onEdit(today) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = graphite)) {
             Text("+ Добавить или изменить смену сегодня")
         }
         OutlinedButton(onClick = { onPattern(month.atDay(1)) }, modifier = Modifier.fillMaxWidth()) {
-            Text("Автозаполнение графика", color = lime)
+            Text("Автозаполнение графика", color = accentBlue)
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -1119,14 +1186,14 @@ private fun FinanceScreen(
                         progress = { (goal.progressPercent / 100f).coerceIn(0f,1f) },
                         modifier = Modifier.fillMaxWidth())
                     Text("${goal.progressPercent}% выполнено · осталось ${rubles(goal.remainingKopecks)}",
-                        color=lime,fontSize=13.sp)
+                        color=accentBlue,fontSize=13.sp)
                 }
             }
         }
         OutlinedButton(onClick = { goalDialog = true },enabled = !isBusy,
             modifier = Modifier.fillMaxWidth()) {
             Text(if (goal.hasGoal) "Изменить цель по заработку" else "＋ Задать цель по заработку",
-                color = lime)
+                color = accentBlue)
         }
         MoneyCard("Основное начисление", rubles(actual.baseKopecks))
         MoneyCard("Ночные часы (22:00–06:00)", rubles(actual.nightBonusKopecks),
@@ -1144,10 +1211,10 @@ private fun FinanceScreen(
         OutlinedButton(
             onClick = { rulesDialog = true }, enabled = !isBusy,
             modifier = Modifier.fillMaxWidth()
-        ) { Text("⚙ Настроить доплаты", color = lime) }
+        ) { Text("⚙ Настроить доплаты", color = accentBlue) }
         Button(
             onClick = { addDialog = true }, enabled = !isBusy, modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = lime, contentColor = graphite)
+            colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = graphite)
         ) { Text("+ Записать выплату") }
         Text("История выплат", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         if (monthPayments.isEmpty()) Text("Выплат пока нет", color = textMuted)
@@ -1164,7 +1231,7 @@ private fun FinanceScreen(
                         }, fontWeight = FontWeight.Bold)
                         Text(entry.date.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")), color = textMuted)
                     }
-                    Text(rubles(entry.amountKopecks), color = lime)
+                    Text(rubles(entry.amountKopecks), color = accentBlue)
                     TextButton(enabled = !isBusy, onClick = { removeDialog = entry }) {
                         Text("×", color = Color(0xFFFF8585), fontSize = 22.sp)
                     }
@@ -1329,13 +1396,13 @@ private fun StatisticsScreen(
         Button(
             onClick = { csvLauncher.launch("smennik-${workplace.id}-${month}.csv") },
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = lime, contentColor = graphite)
+            colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = graphite)
         ) { Text("↓ Экспортировать месяц в CSV") }
         Text("История отработанных смен", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         Button(
             onClick = { showManualEntry = true },
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = lime, contentColor = graphite)
+            colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = graphite)
         ) { Text("＋ Добавить пропущенную смену") }
         val completed = sessions.filter {
             !it.isRunning && YearMonth.from(it.date) == month
@@ -1363,7 +1430,7 @@ private fun StatisticsScreen(
                             color=textMuted,fontSize=12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { editingSession = shift }) {
-                            Text("Исправить", color = lime)
+                            Text("Исправить", color = accentBlue)
                         }
                         TextButton(onClick = { deleteCandidate = shift }) {
                             Text("Удалить", color = Color(0xFFFF8585))
@@ -1548,11 +1615,11 @@ private fun CompletedSessionDialog(
 @Composable
 private fun MonthSelector(month: YearMonth, onPrev: () -> Unit, onNext: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = onPrev) { Text("‹", color = lime, fontSize = 28.sp) }
+        TextButton(onClick = onPrev) { Text("‹", color = accentBlue, fontSize = 28.sp) }
         Text(month.format(monthFormatter).replaceFirstChar { it.uppercase(russian) },
             Modifier.weight(1f), textAlign = TextAlign.Center,
             fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        TextButton(onClick = onNext) { Text("›", color = lime, fontSize = 28.sp) }
+        TextButton(onClick = onNext) { Text("›", color = accentBlue, fontSize = 28.sp) }
     }
 }
 
@@ -1697,7 +1764,7 @@ private fun MoneyCard(label: String, value: String, highlighted: Boolean = false
     Card(colors = CardDefaults.cardColors(containerColor = surface), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(label, color = textMuted, fontSize = 13.sp)
-            Text(value, color = if (highlighted) lime else Color.White,
+            Text(value, color = if (highlighted) accentBlue else Color.White,
                 fontWeight = FontWeight.Bold, fontSize = 25.sp)
             if (hint != null) Text(hint, color = textMuted, fontSize = 12.sp)
         }
@@ -1907,7 +1974,7 @@ private fun PatternDialog(
                         selectCustom(customCycle, from, to, rate * 100, false)
                     }
                 }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Создать свой цикл", color = lime)
+                    Text("Создать свой цикл", color = accentBlue)
                 }
                 listOf(2 to 2, 3 to 3, 5 to 2, 1 to 3, 4 to 2).forEach { (on, off) ->
                     OutlinedButton(enabled = !disabled, onClick = {
@@ -1924,7 +1991,7 @@ private fun PatternDialog(
                             }
                         }
                     }, modifier = Modifier.fillMaxWidth()) {
-                        Text("График $on/$off", color = lime)
+                        Text("График $on/$off", color = accentBlue)
                     }
                 }
             }
