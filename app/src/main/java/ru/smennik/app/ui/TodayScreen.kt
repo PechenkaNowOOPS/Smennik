@@ -64,6 +64,8 @@ internal fun TodayScreen(
     defaultRate: Long,
     workplace: Workplace,
     activeElsewhere: Boolean,
+    automaticStartEnabled: Boolean,
+    onEditActual: suspend (Long, Long, Long, Long, List<WorkBreak>, Int) -> Result<Unit>,
     onStartWork: (LocalDate, Long) -> Unit,
     onTogglePause: (Long) -> Unit,
     onFinishWork: (Long) -> Unit,
@@ -79,7 +81,7 @@ internal fun TodayScreen(
     LaunchedEffect(activeSession?.id, activeSession?.isPaused) {
         nowMs = System.currentTimeMillis()
         while (true) {
-            delay(if (activeSession == null) 60_000L else 1000L)
+            delay(1000L)
             nowMs = System.currentTimeMillis()
         }
     }
@@ -92,8 +94,10 @@ internal fun TodayScreen(
     val active = activeShiftAt(shifts, now)
     val todayShift = todayEntry?.takeIf { it.type == DayType.WORK }
     val currentShift = active ?: todayShift
-    val nextShift = shifts.filter { !it.date.isBefore(today) && it.type == DayType.WORK }
-        .minByOrNull { it.date }
+    val workday = workdaySnapshot(shifts, sessions, nowMs, ZoneId.systemDefault())
+    val nextShift = workday.next
+    var finishCandidate by remember { mutableStateOf<Long?>(null) }
+    var editingActual by remember { mutableStateOf<Long?>(null) }
     val summary = monthlySummary(shifts, YearMonth.from(today))
     val actualSummary = actualMonthSummary(sessions, payments, YearMonth.from(today),
         nowMs,workplace)
@@ -124,17 +128,53 @@ internal fun TodayScreen(
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Рабочее время", color = textMuted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 if (activeSession == null) {
-                    Text("Смена не начата", fontWeight = FontWeight.SemiBold, fontSize = 24.sp)
-                    Text("Таймер запускается по графику, " +
-                        "Android может задерживать фоновый запуск.",
-                        color = textMuted, fontSize = 13.sp)
+                    val completed = workday.completed
+                    Text(when (workday.phase) {
+                        WorkdayPhase.WAITING -> "До начала смены"
+                        WorkdayPhase.DUE -> "Пора начинать"
+                        WorkdayPhase.COMPLETED -> "Смена завершена"
+                        WorkdayPhase.MISSED -> "Смена не учтена"
+                        WorkdayPhase.REST -> when (todayEntry?.type) {
+                            DayType.VACATION -> "Отпуск"
+                            DayType.SICK -> "Больничный"
+                            DayType.HOLIDAY -> "Праздничный день"
+                            else -> "Сегодня выходной"
+                        }
+                        else -> "Смена не запланирована"
+                    }, fontWeight = FontWeight.SemiBold, fontSize = 24.sp)
+                    workday.secondsUntilStart?.let {
+                        Text(formatClockDuration(it), color = accentBlue, fontSize = 34.sp,
+                            fontFamily = FontFamily.Monospace)
+                    }
+                    if (workday.phase == WorkdayPhase.COMPLETED && completed != null) {
+                        Text(rubles(completed.earnedKopecks(nowMs)), color = AmoledPalette.Positive,
+                            fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
+                        val minutes = completed.workedMinutes(nowMs)
+                        Text("Отработано: ${minutes / 60} ч ${minutes % 60} мин", color = textMuted)
+                        Text("Сумма по ставке смены; доплаты и выплаты — в доходах.", color = textMuted, fontSize = 12.sp)
+                        OutlinedButton(onClick = { editingActual = completed.id },
+                            enabled = !isBusy, modifier = Modifier.fillMaxWidth()) { Text("Проверить и исправить время") }
+                    } else if (workday.phase == WorkdayPhase.MISSED) {
+                        Text("Плановое время прошло. Фактические часы можно добавить вручную.", color = textMuted)
+                    } else if (workday.phase == WorkdayPhase.WAITING || workday.phase == WorkdayPhase.DUE) {
+                        Text(if (automaticStartEnabled) "Автозапуск включён. Android может задерживать фоновый запуск."
+                            else "Автозапуск отключён. Начните смену вручную.", color = textMuted, fontSize = 13.sp)
+                    }
+                    nextShift?.takeIf { workday.phase != WorkdayPhase.WAITING }?.let {
+                        Text("Следующая смена: ${it.date.format(dayFormatter)}, ${displayTime(it.startMinutes)}",
+                            color = textMuted, fontSize = 13.sp)
+                    }
                     Button(
                         enabled = !isBusy && !activeElsewhere,
-                        onClick = { onStartWork(currentShift?.date ?: today,
-                            currentShift?.hourlyKopecks ?: defaultRate) },
+                        onClick = { val plan = currentShift?.takeUnless { workday.phase == WorkdayPhase.COMPLETED || workday.phase == WorkdayPhase.MISSED }
+                            onStartWork(plan?.date ?: today, plan?.hourlyKopecks ?: defaultRate) },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = graphite)
-                    ) { Text("▶ Начать рабочую смену") }
+                    ) { Text(when (workday.phase) {
+                        WorkdayPhase.WAITING -> "Начать раньше"
+                        WorkdayPhase.COMPLETED, WorkdayPhase.REST, WorkdayPhase.MISSED -> "Начать новую смену"
+                        else -> "Начать рабочую смену"
+                    }) }
                     if (activeElsewhere) Text(
                         "Сначала завершите активную смену на другом месте работы.",
                         color = Color(0xFFFFC47A), fontSize = 12.sp)
@@ -142,7 +182,7 @@ internal fun TodayScreen(
                         "Без графика используется ставка выбранного места работы.",
                         color = textMuted, fontSize = 12.sp)
                 } else {
-                    Text(if (activeSession.isPaused) "● ПЕРЕРЫВ" else "● СМЕНА ИДЁТ",
+                    Text(when (workday.phase) { WorkdayPhase.PAUSED -> "● ПЕРЕРЫВ"; WorkdayPhase.OVERTIME -> "● СВЕРХ ГРАФИКА"; else -> "● СМЕНА ИДЁТ" },
                         color = if (activeSession.isPaused) Color(0xFFFFC47A) else accentBlue,
                         fontWeight = FontWeight.Bold)
                     val countedMs = (nowMs - activeSession.startedMs -
@@ -265,7 +305,7 @@ internal fun TodayScreen(
                             Text(if (activeSession.isPaused) "Продолжить" else "Перерыв", color = accentBlue)
                         }
                         Button(enabled = !isBusy,
-                            onClick = { onFinishWork(activeSession.id) },
+                            onClick = { finishCandidate = activeSession.id },
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = graphite)
                         ) { Text("Завершить") }
@@ -413,6 +453,28 @@ internal fun TodayScreen(
             Text("Открыть календарь")
         }
         Spacer(Modifier.height(16.dp))
+    }
+    finishCandidate?.let { id ->
+        sessions.firstOrNull { it.id == id && it.isRunning }?.let { session ->
+            val minutes = session.workedMinutes(nowMs)
+            AlertDialog(onDismissRequest = { finishCandidate = null },
+                title = { Text("Завершить смену?") },
+                text = { Text("Отработано: ${minutes / 60} ч ${minutes % 60} мин. По ставке смены: ${rubles(session.earnedKopecks(nowMs))}. Проверьте фактическое время; после завершения его можно исправить.") },
+                confirmButton = { Button(enabled = !isBusy, onClick = {
+                    finishCandidate = null
+                    onFinishWork(id)
+                }) { Text("Подтвердить") } },
+                dismissButton = { TextButton(onClick = { finishCandidate = null }) { Text("Продолжить работу") } })
+        }
+    }
+    editingActual?.let { id ->
+        sessions.firstOrNull { it.id == id && !it.isRunning }?.let { item ->
+            HistoricalWorkDialog(existing = item, workplace = workplace, initialDate = item.date,
+                onDismiss = { editingActual = null },
+                onSave = { _, start, end, rate, breaks, legacy ->
+                    onEditActual(id, start, end, rate, breaks, legacy)
+                })
+        }
     }
     repeatCandidate?.let { source ->
         AlertDialog(
