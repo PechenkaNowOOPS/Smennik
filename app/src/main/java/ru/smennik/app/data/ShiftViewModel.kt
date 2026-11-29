@@ -45,20 +45,11 @@ data class ShiftUiState(
 )
 
 class ShiftViewModel(application: Application) : AndroidViewModel(application) {
-    private val store = ShiftStore(application.applicationContext)
+    private val repository: ShiftRepository = SqliteShiftRepository(application.applicationContext)
     private val resolver = application.contentResolver
     private val writeMutex = Mutex()
     private val _uiState = MutableStateFlow(ShiftUiState())
     val uiState: StateFlow<ShiftUiState> = _uiState.asStateFlow()
-
-    private data class StoreSnapshot(
-        val shifts: List<WorkShift>, val sessions: List<WorkSession>,
-        val payments: List<WagePayment>, val workplaces: List<Workplace>,
-        val persons: List<Person>
-    )
-    private fun snapshot() = StoreSnapshot(
-        store.all(),store.allSessions(),store.allPayments(),store.workplaces(),store.persons()
-    )
 
     init { load() }
 
@@ -76,7 +67,7 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
                 val snapshot = writeMutex.withLock {
                     withContext(Dispatchers.IO) {
                         runCatching { AutomaticShiftStartScheduler.catchUp(getApplication<Application>().applicationContext) }
-                        snapshot()
+                        repository.snapshot()
                     }
                 }
                 _uiState.update {
@@ -106,7 +97,7 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
                 withContext(Dispatchers.IO) {
                     action()
                     runCatching { AutomaticShiftStartScheduler.catchUp(getApplication<Application>().applicationContext) }
-                    snapshot()
+                    repository.snapshot()
                 }
             }
             _uiState.update { it.copy(shifts = shifts.shifts, sessions = shifts.sessions,
@@ -129,67 +120,67 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     suspend fun startWork(date: LocalDate, hourlyKopecks: Long, workplaceId: Long = 1): Result<Unit> =
-        mutate { store.startSession(date, hourlyKopecks, System.currentTimeMillis(), workplaceId) }
+        mutate { repository.startSession(date, hourlyKopecks, System.currentTimeMillis(), workplaceId) }
 
     suspend fun togglePause(id: Long): Result<Unit> =
-        mutate { store.togglePause(id, System.currentTimeMillis()) }
+        mutate { repository.togglePause(id, System.currentTimeMillis()) }
 
     suspend fun finishWork(id: Long): Result<Unit> =
-        mutate { store.finishSession(id, System.currentTimeMillis()) }
+        mutate { repository.finishSession(id, System.currentTimeMillis()) }
 
     suspend fun addPayment(date: LocalDate, amount: Long, type: PaymentType, workplaceId: Long = 1): Result<Unit> =
-        mutate { store.addPayment(date, amount, type, workplaceId) }
+        mutate { repository.addPayment(date, amount, type, workplaceId) }
 
     suspend fun removePayment(id: Long): Result<Unit> =
-        mutate { store.removePayment(id) }
+        mutate { repository.removePayment(id) }
 
     suspend fun editFinishedSession(
         id: Long, startMs: Long, endMs: Long, breakMinutes: Int
     ): Result<Unit> = mutate {
-        store.editFinishedSession(id, startMs, endMs, breakMinutes)
+        repository.editFinishedSession(id, startMs, endMs, breakMinutes)
     }
 
     suspend fun addHistoricalSession(
         workplaceId: Long, startedMs: Long, endedMs: Long,
         hourlyKopecks: Long, breaks: List<WorkBreak>, legacyMinutes: Int
     ): Result<Unit> = mutate {
-        store.addManualSession(workplaceId,startedMs,endedMs,hourlyKopecks,breaks,legacyMinutes)
+        repository.addManualSession(workplaceId,startedMs,endedMs,hourlyKopecks,breaks,legacyMinutes)
     }
 
     suspend fun editDetailedSession(
         id: Long, startedMs: Long, endedMs: Long, hourlyKopecks: Long,
         breaks: List<WorkBreak>, legacyMinutes: Int
     ): Result<Unit> = mutate {
-        store.editFinishedSessionDetailed(id,startedMs,endedMs,hourlyKopecks,breaks,legacyMinutes)
+        repository.editFinishedSessionDetailed(id,startedMs,endedMs,hourlyKopecks,breaks,legacyMinutes)
     }
 
     suspend fun deleteFinishedSession(id: Long): Result<Unit> =
-        mutate { store.deleteFinishedSession(id) }
+        mutate { repository.deleteFinishedSession(id) }
 
-    suspend fun addPerson(name: String): Result<Unit> = mutate { store.addPerson(name) }
+    suspend fun addPerson(name: String): Result<Unit> = mutate { repository.addPerson(name) }
 
     suspend fun renamePerson(personId: Long, name: String): Result<Unit> =
-        mutate { store.renamePerson(personId,name) }
+        mutate { repository.renamePerson(personId,name) }
 
     suspend fun addWorkplace(name: String, hourlyKopecks: Long, personId: Long): Result<Unit> =
-        mutate { store.addWorkplace(name, hourlyKopecks,personId) }
+        mutate { repository.addWorkplace(name, hourlyKopecks,personId) }
 
     suspend fun updatePayRules(id: Long, nightPercent: Int, overtimePercent: Int,
                                overtimeAfterMinutes: Int): Result<Unit> =
-        mutate { store.updatePayRules(id, nightPercent, overtimePercent, overtimeAfterMinutes) }
+        mutate { repository.updatePayRules(id, nightPercent, overtimePercent, overtimeAfterMinutes) }
 
     suspend fun updateMonthlyGoal(id: Long, goalKopecks: Long): Result<Unit> =
-        mutate { store.updateMonthlyGoal(id, goalKopecks) }
+        mutate { repository.updateMonthlyGoal(id, goalKopecks) }
 
     suspend fun applyBulkPlan(plan: BulkPlan): Result<Unit> =
-        mutate { store.applyBulkPlan(plan) }
+        mutate { repository.applyBulkPlan(plan) }
 
     suspend fun movePlannedShifts(move: ShiftMove): Result<Unit> =
-        mutate { store.movePlannedShifts(move) }
+        mutate { repository.movePlannedShifts(move) }
 
-    suspend fun save(shift: WorkShift): Result<Unit> = mutate { store.save(shift) }
+    suspend fun save(shift: WorkShift): Result<Unit> = mutate { repository.save(shift) }
     suspend fun remove(date: LocalDate, workplaceId: Long = 1): Result<Unit> =
-        mutate { store.remove(date, workplaceId) }
+        mutate { repository.remove(date, workplaceId) }
 
     suspend fun generate(
         anchor: LocalDate,
@@ -199,14 +190,14 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
         hourlyKopecks: Long,
         replaceExisting: Boolean, workplaceId: Long = 1
     ): Result<Unit> = mutate {
-        store.fillPattern(anchor, pattern, startMinutes, endMinutes, hourlyKopecks, replaceExisting, workplaceId)
+        repository.fillPattern(anchor, pattern, startMinutes, endMinutes, hourlyKopecks, replaceExisting, workplaceId)
     }
 
     suspend fun generateCustom(
         anchor: LocalDate, mask: String, startMinutes: Int, endMinutes: Int,
         hourlyKopecks: Long, replaceExisting: Boolean, workplaceId: Long
     ): Result<Unit> = mutate {
-        store.fillCustomPattern(anchor, CustomCycle(mask), startMinutes, endMinutes,
+        repository.fillCustomPattern(anchor, CustomCycle(mask), startMinutes, endMinutes,
             hourlyKopecks, replaceExisting, workplaceId)
     }
 
@@ -217,13 +208,13 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
         return try {
             writeMutex.withLock {
                 withContext(Dispatchers.IO) {
-                    val workplace = store.workplaces().firstOrNull { it.id == workplaceId }
+                    val workplace = repository.workplaces().firstOrNull { it.id == workplaceId }
                         ?: error("Место работы не найдено.")
                     val csv = MonthlyCsv.generate(
                         workplace,
                         month,
-                        store.allSessions().filter { it.workplaceId == workplaceId },
-                        store.allPayments().filter { it.workplaceId == workplaceId },
+                        repository.allSessions().filter { it.workplaceId == workplaceId },
+                        repository.allPayments().filter { it.workplaceId == workplaceId },
                         System.currentTimeMillis()
                     )
                     val output = resolver.openOutputStream(uri, "w")
@@ -245,8 +236,8 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
         return try {
             writeMutex.withLock {
                 withContext(Dispatchers.IO) {
-                    val bytes = ShiftBackup.encode(store.all(), store.allSessions(), store.allPayments(),
-                        store.workplaces(),store.persons())
+                    val bytes = ShiftBackup.encode(repository.all(), repository.allSessions(), repository.allPayments(),
+                        repository.workplaces(),repository.persons())
                     val output = resolver.openOutputStream(uri, "w")
                         ?: throw IOException("Не удалось открыть выбранный файл для записи.")
                     output.use { it.write(bytes) }
@@ -284,8 +275,8 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
             }
             val updated = writeMutex.withLock {
                 withContext(Dispatchers.IO) {
-                    store.replaceAllSnapshot(restored)
-                    snapshot()
+                    repository.replaceAllSnapshot(restored)
+                    repository.snapshot()
                 }
             }
             _uiState.update { it.copy(shifts = updated.shifts, sessions = updated.sessions,
@@ -307,7 +298,7 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
-        store.close()
+        repository.close()
         super.onCleared()
     }
 }
