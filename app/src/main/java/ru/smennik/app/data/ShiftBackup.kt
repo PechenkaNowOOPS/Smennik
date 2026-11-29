@@ -5,6 +5,7 @@ import org.json.JSONObject
 import ru.smennik.app.domain.Person
 import ru.smennik.app.domain.Workplace
 import ru.smennik.app.domain.WorkSession
+import ru.smennik.app.domain.SessionPayRules
 import ru.smennik.app.domain.WorkBreak
 import ru.smennik.app.domain.WagePayment
 import ru.smennik.app.domain.PaymentType
@@ -18,7 +19,7 @@ import java.time.LocalDate
 object ShiftBackup {
     const val MAX_BYTES = 5 * 1024 * 1024
     private const val FORMAT = "ru.smennik.backup"
-    private const val VERSION = 9
+    private const val VERSION = 10
     private const val MAX_SHIFTS = 100_000
 
     data class Snapshot(
@@ -76,6 +77,11 @@ object ShiftBackup {
                 .put("totalPausedMs", s.totalPausedMs)
                 .put("hourlyKopecks", s.hourlyKopecks)
                 .put("workplaceId", s.workplaceId)
+                .put("payRules", s.payRules?.let { rules -> JSONObject()
+                    .put("nightBonusPercent", rules.nightBonusPercent)
+                    .put("overtimeBonusPercent", rules.overtimeBonusPercent)
+                    .put("overtimeAfterMinutes", rules.overtimeAfterMinutes)
+                } ?: JSONObject.NULL)
                 .put("breaks", JSONArray().apply {
                     s.breaks.sortedBy { it.startMs }.forEach { pause ->
                         put(JSONObject()
@@ -219,7 +225,12 @@ object ShiftBackup {
                             pause.getBoolean("paid")
                         )
                     }
-                } else emptyList()
+                } else emptyList(),
+                payRules = if (fileVersion >= 10 && !x.isNull("payRules")) {
+                    val rules = x.getJSONObject("payRules")
+                    SessionPayRules(rules.getInt("nightBonusPercent"), rules.getInt("overtimeBonusPercent"),
+                        rules.getInt("overtimeAfterMinutes"))
+                } else null
             ).also { session ->
                 // An old file can have a single ongoing break, but never invalid intervals.
                 if (session.endedMs != null) {
