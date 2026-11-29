@@ -320,7 +320,7 @@ fun ProfessionalCalendarScreen(
                         val nowMs = System.currentTimeMillis()
                         val breakdown = actualMonthSummary(
                             listOf(recorded),emptyList(),
-                            YearMonth.from(recorded.date),nowMs,job)
+                            YearMonth.from(recorded.date),nowMs,job,includeSalary = false)
                         val intervalCount = recorded.breaks.size
                         val unpaid = recorded.totalPausedMs/60_000
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
