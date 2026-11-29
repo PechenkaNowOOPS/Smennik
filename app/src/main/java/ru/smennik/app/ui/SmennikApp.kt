@@ -77,7 +77,7 @@ fun SmennikApp(
     onStartWork: suspend (LocalDate, Long, Long) -> Result<Unit>,
     onTogglePause: suspend (Long) -> Result<Unit>,
     onFinishWork: suspend (Long) -> Result<Unit>,
-    onPayment: suspend (LocalDate, Long, PaymentType, Long) -> Result<Unit>,
+    onPayment: suspend (LocalDate, Long, PaymentType, Long, YearMonth?) -> Result<Unit>,
     onRemovePayment: suspend (Long) -> Result<Unit>,
     onEditFinishedSession: suspend (Long, Long, Long, Int) -> Result<Unit>,
     onAddHistoricalSession: suspend (Long, Long, Long, Long, List<WorkBreak>, Int) -> Result<Unit>,
@@ -310,8 +310,8 @@ fun SmennikApp(
                         payments = paymentsOfJob,
                         workplace = selectedWorkplace,
                         isBusy = state.isBusy,
-                        onPayment = { day, amount, kind ->
-                            launchOperation { onPayment(day, amount, kind, selectedId) }
+                        onPayment = { day, amount, kind, period ->
+                            launchOperation { onPayment(day, amount, kind, selectedId, period) }
                         },
                         onRemovePayment = { id -> launchOperation { onRemovePayment(id) } },
                         onUpdateRules = { night, extra, limit ->
