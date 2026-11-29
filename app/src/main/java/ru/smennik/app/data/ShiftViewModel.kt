@@ -141,8 +141,8 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun finishWork(id: Long): Result<Unit> =
         mutate { repository.finishSession(id, System.currentTimeMillis()) }
 
-    suspend fun addPayment(date: LocalDate, amount: Long, type: PaymentType, workplaceId: Long = 1): Result<Unit> =
-        mutate { repository.addPayment(date, amount, type, workplaceId) }
+    suspend fun addPayment(date: LocalDate, amount: Long, type: PaymentType, workplaceId: Long = 1, accountingMonth: YearMonth? = null): Result<Unit> =
+        mutate { repository.addPayment(date, amount, type, workplaceId, accountingMonth) }
 
     suspend fun removePayment(id: Long): Result<Unit> =
         mutate { repository.removePayment(id) }
