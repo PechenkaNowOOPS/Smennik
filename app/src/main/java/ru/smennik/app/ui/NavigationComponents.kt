@@ -100,11 +100,28 @@ internal fun PremiumNavIcon(index: Int, tint: Color) {
 
 @Composable
 internal fun PremiumSettingsScreen(isBusy: Boolean, automaticStartEnabled: Boolean,
+    person: Person, jobs: List<Workplace>, onAddPerson: () -> Unit, onRenamePerson: () -> Unit,
+    onAddJob: () -> Unit, onOpenJob: (Long) -> Unit,
     onAutomaticStartChange: (Boolean) -> Unit, onReminders: () -> Unit, onExport: () -> Unit,
     onImport: () -> Unit, onAbout: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Настройки", fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
+        Text(person.name, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
+        Text("Профиль · ${jobs.size} мест работы", color = textMuted)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onRenamePerson, enabled = !isBusy, modifier = Modifier.weight(1f)) { Text("Имя") }
+            OutlinedButton(onClick = onAddPerson, enabled = !isBusy, modifier = Modifier.weight(1f)) { Text("+ Профиль") }
+        }
+        Text("Мои работы", color = textMuted, fontSize = 13.sp)
+        jobs.forEach { job ->
+            Card(onClick = { onOpenJob(job.id) }, enabled = !isBusy, colors = CardDefaults.cardColors(containerColor = surface)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text(job.name, fontSize = 18.sp)
+                    Text("Тарифы, начисления и выплаты →", color = accentBlue, fontSize = 13.sp)
+                }
+            }
+        }
+        OutlinedButton(onClick = onAddJob, enabled = !isBusy, modifier = Modifier.fillMaxWidth()) { Text("+ Добавить работу") }
         Text("Автоматизация", color = textMuted, fontSize = 13.sp)
         Card(colors = CardDefaults.cardColors(containerColor = surface)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -112,7 +129,7 @@ internal fun PremiumSettingsScreen(isBusy: Boolean, automaticStartEnabled: Boole
                     Text("Автозапуск смен", modifier = Modifier.weight(1f), fontSize = 18.sp)
                     Switch(checked = automaticStartEnabled, onCheckedChange = onAutomaticStartChange, enabled = !isBusy)
                 }
-                Text("Для всех профилей на устройстве. Отключение не завершает уже начатые смены. Напоминания настраиваются отдельно.", color = textMuted, fontSize = 13.sp)
+                Text("Для выбранного профиля и всех его работ. Отключение не завершает уже начатые смены. Настройка хранится на устройстве, вне JSON.", color = textMuted, fontSize = 13.sp)
             }
         }
         Text("Уведомления", color = textMuted, fontSize = 13.sp)
@@ -127,7 +144,7 @@ internal fun PremiumSettingsScreen(isBusy: Boolean, automaticStartEnabled: Boole
         Card(colors = CardDefaults.cardColors(containerColor = surface)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Резервная копия", fontSize = 18.sp)
-                Text("Графики, фактические смены и выплаты хранятся на устройстве.", color = textMuted)
+                Text("Графики, фактические смены, тарифы и выплаты хранятся на устройстве. При восстановлении все профили заменяются. Индивидуальные настройки автозапуска сбрасываются к прежней общей настройке.", color = textMuted)
                 Button(onClick = onExport, enabled = !isBusy, modifier = Modifier.fillMaxWidth()) { Text("Экспорт JSON") }
                 OutlinedButton(onClick = onImport, enabled = !isBusy, modifier = Modifier.fillMaxWidth()) { Text("Восстановить из JSON") }
             }
