@@ -299,6 +299,8 @@ fun SmennikApp(
                         filterWorkplaceId = selectedId.takeIf { it != 0L },
                         onEdit = { day, job -> editingWorkplaceId = job; editing = day },
                         onPattern = { day -> patternAnchor = day; showPatterns = true },
+                        onAddActual = onAddHistoricalSession,
+                        onEditActual = onEditDetailedSession,
                         onBulk = onBulkPlan,
                         onMove = onBulkMove
                     )
