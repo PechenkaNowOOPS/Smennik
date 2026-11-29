@@ -41,9 +41,10 @@ internal data class IncomeProjection(
     val futureShifts: Int,
     val activeRemainingKopecks: Long,
     val missedShifts: Int,
-    val dueShifts: Int
+    val dueShifts: Int,
+    val futureSalaryKopecks: Long = 0L
 ) {
-    val forecastKopecks: Long get() = actual.earnedKopecks + futureBaseKopecks + activeRemainingKopecks
+    val forecastKopecks: Long get() = actual.earnedKopecks + futureBaseKopecks + activeRemainingKopecks + futureSalaryKopecks
     val remainingToReceiveKopecks: Long get() = actual.outstandingKopecks
 }
 
@@ -77,7 +78,7 @@ internal fun projectIncome(shifts: List<WorkShift>, sessions: List<WorkSession>,
             }
         }
     return IncomeProjection(ledger, future.sumOf { it.projectedWithTariff(workplace) }, future.size,
-        activeRemainder, missed, due)
+        activeRemainder, missed, due, (salaryForMonth(workplace, month) - ledger.salaryKopecks).coerceAtLeast(0L))
 }
 
 /** A date range for planning upcoming payments; not an allocation of past cash. */
