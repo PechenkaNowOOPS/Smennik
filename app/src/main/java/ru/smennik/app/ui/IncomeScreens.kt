@@ -62,7 +62,7 @@ internal fun FinanceScreen(
     payments: List<WagePayment>,
     workplace: Workplace,
     isBusy: Boolean,
-    onPayment: (LocalDate, Long, PaymentType) -> Unit,
+    onPayment: (LocalDate, Long, PaymentType, YearMonth?) -> Unit,
     onRemovePayment: (Long) -> Unit,
     onUpdateRules: suspend (Int, Int, Int) -> Result<Unit>,
     onUpdateGoal: suspend (Long) -> Result<Unit>
@@ -78,7 +78,8 @@ internal fun FinanceScreen(
     val planned = monthlySummary(shifts, month)
     val projection = projectIncome(shifts, sessions, payments, workplace, month, now)
     val actual = projection.actual
-    val monthPayments = payments.filter { YearMonth.from(it.date) == month }
+    val monthPayments = payments.filter { it.period == month }
+    val cashReceived = payments.filter { YearMonth.from(it.date) == month && (it.type == PaymentType.ADVANCE || it.type == PaymentType.SALARY) }.sumOf { it.amountKopecks }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
@@ -94,13 +95,13 @@ internal fun FinanceScreen(
                 Text("Начислено за месяц", color = textMuted, fontSize = 13.sp)
                 Text(rubles(actual.earnedKopecks), fontSize = 32.sp, fontWeight = FontWeight.SemiBold)
                 HorizontalDivider(color = AmoledPalette.Border)
-                Text("Получено деньгами", color = textMuted, fontSize = 13.sp)
+                Text("Выплаты за расчётный месяц", color = textMuted, fontSize = 13.sp)
                 Text(rubles(actual.paidKopecks), color = AmoledPalette.Positive, fontSize = 23.sp)
                 val balance = projection.remainingToReceiveKopecks
                 Text(if (balance < 0L) "Выплаты превышают начисления" else "Расчётный остаток",
                     color = textMuted, fontSize = 13.sp)
                 Text(rubles(if (balance < 0L) -balance else balance), color = accentBlue, fontSize = 23.sp)
-                Text("Начисления и выплаты за выбранный календарный месяц. Не задолженность работодателя за конкретный расчётный период.",
+                Text("Начисления и отнесённые к месяцу выплаты. Фактические поступления в этом календарном месяце: ${rubles(cashReceived)}.",
                     color = textMuted, fontSize = 11.sp)
             }
         }
@@ -197,6 +198,7 @@ internal fun FinanceScreen(
         var rublesInput by remember { mutableStateOf("") }
         var type by remember { mutableStateOf(PaymentType.ADVANCE) }
         var dateText by remember { mutableStateOf(LocalDate.now().toString()) }
+        var periodText by remember { mutableStateOf(month.toString()) }
         var error by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { addDialog = false },
@@ -208,7 +210,10 @@ internal fun FinanceScreen(
                         label = { Text("Сумма, ₽") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     OutlinedTextField(value = dateText, onValueChange = { dateText = it },
-                        label = { Text("Дата ГГГГ-ММ-ДД") }, singleLine = true)
+                        label = { Text("Дата операции ГГГГ-ММ-ДД") }, singleLine = true)
+                    OutlinedTextField(value = periodText, onValueChange = { periodText = it.take(7) },
+                        label = { Text("Расчётный месяц ГГГГ-ММ") }, singleLine = true)
+                    Text("Например, зарплата за ноябрь может поступить в декабре.", color = textMuted, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(selected = type == PaymentType.ADVANCE,
                             onClick = { type = PaymentType.ADVANCE }, label = { Text("Аванс") })
@@ -228,10 +233,11 @@ internal fun FinanceScreen(
                 Button(enabled = !isBusy, onClick = {
                     val amount = parseMoneyKopecks(rublesInput)
                     val date = runCatching { LocalDate.parse(dateText) }.getOrNull()
-                    if (amount == null || amount <= 0L || date == null) {
-                        error = "Проверьте сумму и дату."
+                    val period = runCatching { YearMonth.parse(periodText) }.getOrNull()
+                    if (amount == null || amount <= 0L || date == null || period == null) {
+                        error = "Проверьте сумму, дату и расчётный месяц."
                     } else {
-                        onPayment(date, amount, type)
+                        onPayment(date, amount, type, period)
                         addDialog = false
                     }
                 }) { Text("Сохранить") }
