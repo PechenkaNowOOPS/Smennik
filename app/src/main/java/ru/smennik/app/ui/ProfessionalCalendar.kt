@@ -27,18 +27,19 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.max
 
-private val bg = AmoledPalette.Background
-private val card = AmoledPalette.Surface
-private val accent = AmoledPalette.Accent
-private val muted = AmoledPalette.Muted
-private val softRed = Color(0xFFFF8585)
-private val amber = Color(0xFFFFBF69)
-private val blue = Color(0xFF75D9AE)
-private val violet = Color(0xFFC39DF4)
+private val bg: Color @Composable get() = AmoledPalette.Background
+private val card: Color @Composable get() = AmoledPalette.Surface
+private val accent: Color @Composable get() = AmoledPalette.Accent
+private val muted: Color @Composable get() = AmoledPalette.Muted
+private val softRed: Color @Composable get() = AmoledPalette.Error
+private val amber: Color @Composable get() = AmoledPalette.Warning
+private val blue: Color @Composable get() = AmoledPalette.Positive
+private val violet: Color @Composable get() = AmoledPalette.Violet
 private val ru = Locale("ru", "RU")
 private val monthTitle = DateTimeFormatter.ofPattern("LLLL yyyy", ru)
 private val dayTitle = DateTimeFormatter.ofPattern("EEE, d MMMM", ru)
 
+@Composable
 private fun dayColor(type: DayType?): Color = when(type) {
     DayType.WORK -> accent
     DayType.OFF -> blue
@@ -208,7 +209,7 @@ fun ProfessionalCalendarScreen(
                         ) {
                             Text(day.dayOfMonth.toString(),
                                 color = if (YearMonth.from(day) != currentMonth &&
-                                    mode == CalendarMode.MONTH) muted else Color.White,
+                                    mode == CalendarMode.MONTH) muted else AmoledPalette.Foreground,
                                 fontWeight = if (day == LocalDate.now()) FontWeight.Bold
                                     else FontWeight.Normal)
                             if (active > 0) Text("${info.plannedMinutes / 60}ч", color = accent, fontSize = 10.sp, maxLines = 1)
@@ -239,7 +240,7 @@ fun ProfessionalCalendarScreen(
             }
         }
         if (conflicts.isNotEmpty()) {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF3B292B))) {
+            Card(colors = CardDefaults.cardColors(containerColor = AmoledPalette.Raised)) {
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
                     Text("⚠ Найдено пересечений: ${conflicts.size}",
                         color = softRed, fontWeight = FontWeight.Bold)
@@ -250,7 +251,7 @@ fun ProfessionalCalendarScreen(
                             ?: "Работа ${conflict.second.workplaceId}"
                         Text("${conflict.from.format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))}: " +
                             "$left / $right · ${conflict.overlapMinutes} мин",
-                            color = Color.White, fontSize = 12.sp)
+                            color = AmoledPalette.Foreground, fontSize = 12.sp)
                     }
                 }
             }
@@ -675,7 +676,7 @@ fun AllWorkStatisticsScreen(
 }
 
 @Composable
-private fun InsightCard(title: String, number: String, tint: Color = Color.White) {
+private fun InsightCard(title: String, number: String, tint: Color = AmoledPalette.Foreground) {
     Card(modifier=Modifier.fillMaxWidth(),
         colors=CardDefaults.cardColors(containerColor=card)) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
