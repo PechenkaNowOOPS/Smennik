@@ -209,8 +209,9 @@ internal fun TodayScreen(
                                     strokeWidth = 6.dp
                                 )
                             } else {
+                                val ringBorder = AmoledPalette.Border
                                 Canvas(Modifier.fillMaxSize()) {
-                                    drawCircle(AmoledPalette.Border, radius = size.minDimension / 2 - 3.dp.toPx(),
+                                    drawCircle(ringBorder, radius = size.minDimension / 2 - 3.dp.toPx(),
                                         style = Stroke(width = 2.dp.toPx()))
                                 }
                             }
