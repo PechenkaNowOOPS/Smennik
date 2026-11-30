@@ -109,6 +109,7 @@ internal fun AddWorkplaceDialog(
 private data class VersionNote(val name: String, val notes: String)
 
 private val versionHistory = listOf(
+    VersionNote("2.0.0-alpha.9", "Темы, акценты, виджет активной смены и дата экспорта."),
     VersionNote("2.0.0-alpha.8", "Профили, индивидуальный автозапуск и напоминания о выплатах."),
     VersionNote("2.0.0-alpha.7", "Оклад, комбинированная оплата, график выплат и отчёт за период."),
     VersionNote("2.0.0-alpha.6", "Тарифы по датам, фиксированная и комбинированная оплата, SQLite v10, JSON v11."),
