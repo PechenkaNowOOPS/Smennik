@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import ru.smennik.app.domain.*
 import java.time.LocalDate
+import kotlinx.coroutines.delay
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -97,7 +98,8 @@ fun ProfessionalCalendarScreen(
     val byDate = remember(visible) { visible.groupBy { it.date } }
     val currentMonth = YearMonth.from(focus)
     val monthSummary = tariffMonthSummary(visible, currentMonth, workplaces.filter { filterWorkplaceId == null || it.id == filterWorkplaceId })
-    val nowMs = System.currentTimeMillis()
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while(true) { nowMs = System.currentTimeMillis(); delay(60_000L) } }
     val monthActual = workplaces.filter { filterWorkplaceId == null || it.id == filterWorkplaceId }.map { job ->
         actualMonthSummary(sessions.filter { it.workplaceId == job.id }, emptyList(), currentMonth, nowMs, job)
     }
@@ -122,9 +124,10 @@ fun ProfessionalCalendarScreen(
     val conflictingDays = conflicts.flatMap {
         listOf(it.first.date,it.second.date,it.from.toLocalDate())
     }.toSet()
-    val today = LocalDate.now()
-    val dayIndex = remember(dates, shifts, sessions, filterWorkplaceId, today) {
-        scheduleDays(dates, shifts, sessions, filterWorkplaceId, today).associateBy { it.date }
+    val nowLocal = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+    val today = nowLocal.toLocalDate()
+    val dayIndex = remember(dates, shifts, sessions, filterWorkplaceId, nowLocal) {
+        scheduleDays(dates, shifts, sessions, filterWorkplaceId, today, nowLocal).associateBy { it.date }
     }
     LaunchedEffect(filterWorkplaceId, mode) {
         selected = emptySet()
