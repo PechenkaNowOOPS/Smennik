@@ -96,7 +96,7 @@ fun ProfessionalCalendarScreen(
     val allConflicts = remember(shifts) { findShiftConflicts(shifts) }
     val byDate = remember(visible) { visible.groupBy { it.date } }
     val currentMonth = YearMonth.from(focus)
-    val monthSummary = tariffMonthSummary(visible, currentMonth, workplaces)
+    val monthSummary = tariffMonthSummary(visible, currentMonth, workplaces.filter { filterWorkplaceId == null || it.id == filterWorkplaceId })
     val nowMs = System.currentTimeMillis()
     val monthActual = workplaces.filter { filterWorkplaceId == null || it.id == filterWorkplaceId }.map { job ->
         actualMonthSummary(sessions.filter { it.workplaceId == job.id }, emptyList(), currentMonth, nowMs, job)
