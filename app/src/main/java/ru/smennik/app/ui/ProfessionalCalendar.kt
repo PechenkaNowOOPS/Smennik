@@ -76,6 +76,7 @@ fun ProfessionalCalendarScreen(
     onEdit: (LocalDate, Long) -> Unit,
     onPattern: (LocalDate) -> Unit,
     onAddActual: suspend (Long, Long, Long, Long, List<WorkBreak>, Int) -> Result<Unit>,
+    onConfirmAutomaticStart: suspend (Long) -> Result<Unit>,
     onEditActual: suspend (Long, Long, Long, Long, List<WorkBreak>, Int) -> Result<Unit>,
     onBulk: suspend (BulkPlan) -> Result<Unit>,
     onMove: suspend (ShiftMove) -> Result<Unit>
@@ -399,6 +400,7 @@ fun ProfessionalCalendarScreen(
     if (editingJob != null && editingDate != null) {
         HistoricalWorkDialog(existing = actualSession, workplace = editingJob, initialDate = editingDate,
             onDismiss = { actualJob = null; actualDate = null; actualSession = null },
+            onConfirmAutomaticStart = onConfirmAutomaticStart,
             onSave = { session, start, end, rate, breaks, legacy ->
                 if (session != null) onEditActual(session.id, start, end, rate, breaks, legacy)
                 else onAddActual(editingJob.id, start, end, rate, breaks, legacy)

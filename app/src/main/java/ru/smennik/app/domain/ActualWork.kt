@@ -46,6 +46,8 @@ data class SessionPayRules(
 }
 fun Workplace.sessionPayRules() = SessionPayRules(nightBonusPercent, overtimeBonusPercent, overtimeAfterMinutes)
 
+enum class AutomaticStartReview { UNKNOWN, PENDING, CONFIRMED }
+
 /** Actual work is stored independently from the planned shifts, including across midnight. */
 data class WorkSession(
     val id: Long,
@@ -57,12 +59,16 @@ data class WorkSession(
     val hourlyKopecks: Long = 35_000L,
     val workplaceId: Long = 1,
     val breaks: List<WorkBreak> = emptyList(),
-    val payRules: SessionPayRules? = null
+    val payRules: SessionPayRules? = null,
+    val automaticStartReview: AutomaticStartReview = AutomaticStartReview.UNKNOWN
 ) {
     init {
         require(id >= 0 && workplaceId > 0)
         require(startedMs > 0)
         require(endedMs == null || endedMs >= startedMs)
+        require(endedMs != null || automaticStartReview != AutomaticStartReview.CONFIRMED) {
+            "Подтвердить можно только завершённую смену."
+        }
         require(pauseStartedMs == null || (endedMs == null && pauseStartedMs >= startedMs))
         require(totalPausedMs >= 0)
         require(hourlyKopecks in 0..10_000_000L)

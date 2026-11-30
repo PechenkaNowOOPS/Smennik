@@ -278,6 +278,7 @@ internal fun StatisticsScreen(
     payments: List<WagePayment>, workplace: Workplace,
     onEditCompleted: suspend (Long, Long, Long, Int) -> Result<Unit>,
     onAddHistorical: suspend (Long, Long, Long, List<WorkBreak>, Int) -> Result<Unit>,
+    onConfirmAutomaticStart: suspend (Long) -> Result<Unit>,
     onEditDetailed: suspend (Long, Long, Long, Long, List<WorkBreak>, Int) -> Result<Unit>,
     onDeleteCompleted: (Long) -> Unit,
     onExportCsv: suspend (Uri, YearMonth) -> Result<Unit>
@@ -365,6 +366,9 @@ internal fun StatisticsScreen(
                     Text("${shift.workedMinutes(System.currentTimeMillis())} мин · " +
                         rubles(shift.earnedKopecks(System.currentTimeMillis())),
                         color = textMuted, fontSize = 12.sp)
+                    if (shift.automaticStartReview == AutomaticStartReview.PENDING) {
+                        Text("Автозапуск · Проверьте фактическое время", color = AmoledPalette.Warning)
+                    }
                     val oldMinutes = (shift.totalPausedMs -
                         shift.breaks.filterNot { it.paid }.sumOf { it.endMs-it.startMs })
                         .coerceAtLeast(0L) / 60_000L
@@ -398,6 +402,7 @@ internal fun StatisticsScreen(
         HistoricalWorkDialog(
             existing=item,workplace=workplace,initialDate=item.date,
             onDismiss={editingSession=null},
+            onConfirmAutomaticStart = onConfirmAutomaticStart,
             onSave={ session,start,end,rate,breaks,legacy ->
                 onEditDetailed(session!!.id,start,end,rate,breaks,legacy)
             }

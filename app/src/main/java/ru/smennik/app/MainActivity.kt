@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
                 onRemovePayment = model::removePayment,
                 onEditFinishedSession = model::editFinishedSession,
                 onAddHistoricalSession = model::addHistoricalSession,
+                onConfirmAutomaticStart = model::confirmAutomaticStart,
                 onEditDetailedSession = model::editDetailedSession,
                 onDeleteFinishedSession = model::deleteFinishedSession,
                 onExportCsv = model::exportMonthlyCsv

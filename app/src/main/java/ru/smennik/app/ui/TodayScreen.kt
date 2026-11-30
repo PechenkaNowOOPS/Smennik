@@ -65,6 +65,7 @@ internal fun TodayScreen(
     workplace: Workplace,
     activeElsewhere: Boolean,
     automaticStartEnabled: Boolean,
+    onConfirmAutomaticStart: suspend (Long) -> Result<Unit>,
     onEditActual: suspend (Long, Long, Long, Long, List<WorkBreak>, Int) -> Result<Unit>,
     onAddActual: suspend (Long, Long, Long, List<WorkBreak>, Int) -> Result<Unit>,
     onStartWork: (LocalDate, Long) -> Unit,
@@ -154,6 +155,9 @@ internal fun TodayScreen(
                         val minutes = completed.workedMinutes(nowMs)
                         Text("Отработано: ${minutes / 60} ч ${minutes % 60} мин", color = textMuted)
                         Text("Основное начисление по тарифу; доплаты и выплаты — в доходах.", color = textMuted, fontSize = 12.sp)
+                        if (completed.automaticStartReview == AutomaticStartReview.PENDING) {
+                            Text("Автозапуск · Проверьте фактическое время", color = AmoledPalette.Warning)
+                        }
                         OutlinedButton(onClick = { editingActual = completed.id },
                             enabled = !isBusy, modifier = Modifier.fillMaxWidth()) { Text("Проверить и исправить время") }
                     } else if (workday.phase == WorkdayPhase.MISSED) {
@@ -227,6 +231,10 @@ internal fun TodayScreen(
                     Text("Начало: ${Instant.ofEpochMilli(activeSession.startedMs)
                         .atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))}",
                         color = textMuted, fontSize = 12.sp)
+                    if (activeSession.automaticStartReview == AutomaticStartReview.PENDING) {
+                        Text("Автозапуск по графику · Время можно проверить после смены",
+                            color = AmoledPalette.Warning, fontSize = 12.sp)
+                    }
                     Surface(color = AmoledPalette.Raised, shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp)) {
@@ -487,6 +495,7 @@ internal fun TodayScreen(
         sessions.firstOrNull { it.id == id && !it.isRunning }?.let { item ->
             HistoricalWorkDialog(existing = item, workplace = workplace, initialDate = item.date,
                 onDismiss = { editingActual = null },
+                onConfirmAutomaticStart = onConfirmAutomaticStart,
                 onSave = { _, start, end, rate, breaks, legacy ->
                     onEditActual(id, start, end, rate, breaks, legacy)
                 })

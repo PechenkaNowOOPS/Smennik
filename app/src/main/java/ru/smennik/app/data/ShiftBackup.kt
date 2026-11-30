@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import ru.smennik.app.domain.Person
 import ru.smennik.app.domain.Workplace
+import ru.smennik.app.domain.AutomaticStartReview
 import ru.smennik.app.domain.WorkSession
 import ru.smennik.app.domain.SessionPayRules
 import ru.smennik.app.domain.WorkBreak
@@ -20,7 +21,7 @@ import java.time.YearMonth
 object ShiftBackup {
     const val MAX_BYTES = 5 * 1024 * 1024
     private const val FORMAT = "ru.smennik.backup"
-    private const val VERSION = 12
+    private const val VERSION = 13
     private const val MAX_SHIFTS = 100_000
 
     data class Snapshot(
@@ -79,6 +80,7 @@ object ShiftBackup {
                 .put("totalPausedMs", s.totalPausedMs)
                 .put("hourlyKopecks", s.hourlyKopecks)
                 .put("workplaceId", s.workplaceId)
+                .put("automaticStartReview", s.automaticStartReview.name)
                 .put("payRules", s.payRules?.let { rules -> JSONObject()
                     .put("nightBonusPercent", rules.nightBonusPercent)
                     .put("overtimeBonusPercent", rules.overtimeBonusPercent)
@@ -237,7 +239,10 @@ object ShiftBackup {
                         rules.getInt("overtimeAfterMinutes"),
                         if (fileVersion >= 11) rules.getBoolean("hourlyEnabled") else true,
                         if (fileVersion >= 11) rules.getLong("fixedKopecks") else 0L)
-                } else null
+                } else null,
+                automaticStartReview = if (fileVersion >= 13) {
+                    AutomaticStartReview.valueOf(x.getString("automaticStartReview"))
+                } else AutomaticStartReview.UNKNOWN
             ).also { session ->
                 // An old file can have a single ongoing break, but never invalid intervals.
                 val knownUnpaid = session.breaks.filterNot { it.paid }

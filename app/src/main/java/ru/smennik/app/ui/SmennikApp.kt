@@ -84,6 +84,7 @@ fun SmennikApp(
     onRemovePayment: suspend (Long) -> Result<Unit>,
     onEditFinishedSession: suspend (Long, Long, Long, Int) -> Result<Unit>,
     onAddHistoricalSession: suspend (Long, Long, Long, Long, List<WorkBreak>, Int) -> Result<Unit>,
+    onConfirmAutomaticStart: suspend (Long) -> Result<Unit>,
     onEditDetailedSession: suspend (Long, Long, Long, Long, List<WorkBreak>, Int) -> Result<Unit>,
     onDeleteFinishedSession: suspend (Long) -> Result<Unit>,
     onExportCsv: suspend (Uri, Long, YearMonth) -> Result<Unit>
@@ -318,6 +319,7 @@ fun SmennikApp(
                         defaultRate = selectedWorkplace.hourlyKopecks,
                         workplace = selectedWorkplace,
                         automaticStartEnabled = automaticStartEnabled,
+                        onConfirmAutomaticStart = onConfirmAutomaticStart,
                         onEditActual = onEditDetailedSession,
                         onAddActual = { start, end, rate, breaks, legacy ->
                             onAddHistoricalSession(selectedId, start, end, rate, breaks, legacy)
@@ -341,6 +343,7 @@ fun SmennikApp(
                         onEdit = { day, job -> editingWorkplaceId = job; editing = day },
                         onPattern = { day -> patternAnchor = day; showPatterns = true },
                         onAddActual = onAddHistoricalSession,
+                        onConfirmAutomaticStart = onConfirmAutomaticStart,
                         onEditActual = onEditDetailedSession,
                         onBulk = onBulkPlan,
                         onMove = onBulkMove
@@ -409,6 +412,7 @@ fun SmennikApp(
                         onAddHistorical = { begin,end,rate,breaks,legacy ->
                             onAddHistoricalSession(selectedId,begin,end,rate,breaks,legacy)
                         },
+                        onConfirmAutomaticStart = onConfirmAutomaticStart,
                         onEditDetailed = onEditDetailedSession,
                         onEditCompleted = onEditFinishedSession,
                         onDeleteCompleted = { id -> launchOperation { onDeleteFinishedSession(id) } },

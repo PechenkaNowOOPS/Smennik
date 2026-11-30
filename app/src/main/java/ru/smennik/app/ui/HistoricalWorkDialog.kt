@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import ru.smennik.app.domain.*
+import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -35,6 +36,7 @@ fun HistoricalWorkDialog(
     workplace: Workplace,
     initialDate: LocalDate,
     onDismiss: () -> Unit,
+    onConfirmAutomaticStart: (suspend (Long) -> Result<Unit>)? = null,
     onSave: suspend (WorkSession?, Long, Long, Long, List<WorkBreak>, Int) -> Result<Unit>
 ) {
     val zone = ZoneId.systemDefault()
@@ -48,7 +50,8 @@ fun HistoricalWorkDialog(
         mutableStateOf(formatMillis(existing?.endedMs ?: todayStart + 12*60*60*1000L))
     }
     var rate by remember(existing?.id) {
-        mutableStateOf(((existing?.hourlyKopecks ?: workplace.hourlyKopecks) / 100L).toString())
+        mutableStateOf(BigDecimal.valueOf(existing?.hourlyKopecks ?: workplace.hourlyKopecks, 2)
+            .stripTrailingZeros().toPlainString())
     }
     // Older releases stored break duration only. Preserve those minutes until
     // the user explicitly converts them into timestamped intervals.
@@ -70,9 +73,9 @@ fun HistoricalWorkDialog(
     fun epoch(text: String): Long? = runCatching {
         LocalDateTime.parse(text,fmt).atZone(zone).toInstant().toEpochMilli()
     }.getOrNull()
-    val startMs = epoch(start)
-    val endMs = epoch(end)
-    val tariff = rate.toLongOrNull()?.times(100L)
+    val startMs = existing?.startedMs?.takeIf { formatMillis(it) == start } ?: epoch(start)
+    val endMs = existing?.endedMs?.takeIf { formatMillis(it) == end } ?: epoch(end)
+    val tariff = parseMoneyKopecks(rate)
     val legacy = legacyMinutes.toIntOrNull()
     val current = if (startMs != null && endMs != null && tariff != null &&
         legacy != null && startMs > 0 && endMs > startMs) {
@@ -107,13 +110,17 @@ fun HistoricalWorkDialog(
                 .verticalScroll(rememberScrollState()),
                 verticalArrangement=Arrangement.spacedBy(9.dp)) {
                 Text("Фактическое время · ${workplace.name}",color=subtle,fontSize=12.sp)
+                if (existing?.automaticStartReview == AutomaticStartReview.PENDING) {
+                    Text("Смена запущена по графику. Проверьте начало, конец и перерывы.",
+                        color = MaterialTheme.colorScheme.onSurface)
+                }
                 ShiftDateTimePickerField("Начало",start,!saving) { start=it }
                 ShiftDateTimePickerField("Окончание",end,!saving) { end=it }
                 OutlinedTextField(
                     value=rate,
-                    onValueChange={ if(it.length<=6 && it.all(Char::isDigit)) rate=it },
+                    onValueChange={ if (it.length <= 9 && it.all { c -> c.isDigit() || c == ',' || c == '.' }) rate = it },
                     label={ Text("Ставка, ₽/час") },
-                    keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),
+                    keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),
                     singleLine=true
                 )
                 Text("ПЕРЕРЫВЫ",color=light,fontWeight=FontWeight.Bold,fontSize=14.sp)
@@ -171,6 +178,25 @@ fun HistoricalWorkDialog(
                     keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),
                     singleLine=true
                 )
+                if (existing?.automaticStartReview == AutomaticStartReview.PENDING &&
+                    onConfirmAutomaticStart != null) {
+                    OutlinedButton(enabled = !saving && !editingBreak &&
+                            startMs == existing.startedMs && endMs == existing.endedMs &&
+                            tariff == existing.hourlyKopecks && legacy?.toLong() == extra &&
+                            pauses == existing.breaks.sortedBy { it.startMs },
+                        onClick = {
+                        saving = true
+                        scope.launch {
+                            onConfirmAutomaticStart(existing.id).fold(
+                                onSuccess = { onDismiss() },
+                                onFailure = {
+                                    error = it.message ?: "Не удалось подтвердить время."
+                                    saving = false
+                                }
+                            )
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Подтвердить записанное время") }
+                }
                 if(current!=null && total!=null) {
                     val worked=current.workedMinutes(now)
                     Card(colors=CardDefaults.cardColors(containerColor=bgDark)) {

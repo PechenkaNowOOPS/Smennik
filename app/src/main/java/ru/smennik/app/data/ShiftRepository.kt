@@ -21,6 +21,7 @@ internal interface ShiftRepository : Closeable {
     fun startSession(date: LocalDate, rate: Long, nowMs: Long, workplaceId: Long): Unit
     fun togglePause(id: Long, nowMs: Long): Unit
     fun finishSession(id: Long, nowMs: Long): Unit
+    fun confirmAutomaticStart(id: Long)
     fun addPayment(date: LocalDate, amount: Long, type: PaymentType, workplaceId: Long, accountingMonth: YearMonth?): Unit
     fun removePayment(id: Long): Unit
     fun editFinishedSession(id: Long, startMs: Long, endMs: Long, breakMinutes: Int): Unit
@@ -61,6 +62,7 @@ internal class SqliteShiftRepository(context: Context) : ShiftRepository {
     override fun persons(): List<Person> = store.persons()
     override fun snapshot(): RepositorySnapshot = store.consistentSnapshot()
     override fun startSession(date: LocalDate, rate: Long, nowMs: Long, workplaceId: Long): Unit { store.startSession(date, rate, nowMs, workplaceId) }
+    override fun confirmAutomaticStart(id: Long) = store.confirmAutomaticStart(id)
     override fun togglePause(id: Long, nowMs: Long): Unit { store.togglePause(id, nowMs) }
     override fun finishSession(id: Long, nowMs: Long): Unit { store.finishSession(id, nowMs) }
     override fun addPayment(date: LocalDate, amount: Long, type: PaymentType, workplaceId: Long, accountingMonth: YearMonth?): Unit { store.addPayment(date, amount, type, workplaceId, accountingMonth) }
