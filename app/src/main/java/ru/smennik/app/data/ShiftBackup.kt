@@ -70,6 +70,7 @@ object ShiftBackup {
         require(sessions.size <= MAX_SHIFTS && payments.size <= MAX_SHIFTS)
         val sessionEntries = JSONArray()
         sessions.sortedBy { it.startedMs }.forEach { s ->
+            require(s.breaks.size <= 1024) { "Слишком много перерывов для резервной копии." }
             sessionEntries.put(JSONObject()
                 .put("date", s.date.toString())
                 .put("startedMs", s.startedMs)
@@ -220,7 +221,7 @@ object ShiftBackup {
                 workplaceId = if (fileVersion >= 4) x.getLong("workplaceId") else 1L,
                 breaks = if (fileVersion >= 8) {
                     val pauseArray = x.getJSONArray("breaks")
-                    require(pauseArray.length() <= 64) { "Слишком много перерывов." }
+                    require(pauseArray.length() <= 1024) { "Слишком много перерывов." }
                     List(pauseArray.length()) { p ->
                         val pause = pauseArray.getJSONObject(p)
                         WorkBreak(
@@ -239,12 +240,15 @@ object ShiftBackup {
                 } else null
             ).also { session ->
                 // An old file can have a single ongoing break, but never invalid intervals.
-                if (session.endedMs != null) {
-                    val knownUnpaid = session.breaks.filterNot { it.paid }
-                        .sumOf { it.endMs-it.startMs }
-                    require(knownUnpaid <= session.totalPausedMs) {
-                        "Перерывы превышают неоплачиваемое время смены."
-                    }
+                val knownUnpaid = session.breaks.filterNot { it.paid }
+                    .sumOf { it.endMs-it.startMs }
+                require(knownUnpaid <= session.totalPausedMs) {
+                    "Перерывы превышают неоплачиваемое время смены."
+                }
+                if (session.endedMs == null && session.breaks.isNotEmpty()) {
+                    val lastEnd = session.breaks.maxOf { it.endMs }
+                    require(session.pauseStartedMs == null || session.pauseStartedMs >= lastEnd)
+                    ru.smennik.app.domain.validateBreaks(session.startedMs,lastEnd,session.breaks,allowNoWork = true)
                 }
             }
         }
