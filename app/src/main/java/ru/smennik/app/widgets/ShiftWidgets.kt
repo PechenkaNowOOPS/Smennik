@@ -7,6 +7,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
+import android.os.SystemClock
+import android.view.View
 import ru.smennik.app.MainActivity
 import ru.smennik.app.R
 import ru.smennik.app.data.ShiftStore
@@ -36,11 +38,14 @@ object ShiftWidgetUpdater {
         val manager = AppWidgetManager.getInstance(app)
         val shiftsIds = manager.getAppWidgetIds(ComponentName(app,NextShiftWidget::class.java))
         val earningsIds = manager.getAppWidgetIds(ComponentName(app,MonthlyIncomeWidget::class.java))
-        if (shiftsIds.isEmpty() && earningsIds.isEmpty()) return
+        val activeIds = manager.getAppWidgetIds(ComponentName(app,ActiveShiftWidget::class.java))
+        if (shiftsIds.isEmpty() && earningsIds.isEmpty() && activeIds.isEmpty()) return
         ShiftStore(app).use { store ->
             val selectedPerson = app.getSharedPreferences("smennik_selected_person",0)
                 .getLong("person_id",1L)
-            val workplaces = store.workplaces().filter { it.personId == selectedPerson }
+            val people = store.persons()
+            val effectivePerson = people.firstOrNull { it.id == selectedPerson }?.id ?: people.firstOrNull()?.id ?: selectedPerson
+            val workplaces = store.workplaces().filter { it.personId == effectivePerson }
             val jobIds = workplaces.map { it.id }.toSet()
             if (shiftsIds.isNotEmpty()) {
                 val shift = nearestPlannedShift(store.all().filter { it.workplaceId in jobIds },LocalDateTime.now())
@@ -59,6 +64,26 @@ object ShiftWidgetUpdater {
                             ?: "—")
                     view.setTextViewText(R.id.widget_next_workplace,name ?: "СМЕННИК")
                     view.setOnClickPendingIntent(R.id.widget_next_root,openApp(app))
+                    manager.updateAppWidget(id,view)
+                }
+            }
+            if (activeIds.isNotEmpty()) {
+                val now = System.currentTimeMillis()
+                val session = store.allSessions().firstOrNull { it.workplaceId in jobIds && it.isRunning }
+                val job = workplaces.firstOrNull { it.id == session?.workplaceId }
+                activeIds.forEach { id ->
+                    val view = RemoteViews(app.packageName,R.layout.widget_active_shift)
+                    view.setTextViewText(R.id.widget_active_job,job?.name ?: "СМЕННИК")
+                    view.setTextViewText(R.id.widget_active_status,when { session == null -> "Нет активной смены"; session.isPaused -> "Перерыв"; else -> "Смена идёт" })
+                    val seconds = if (session == null) 0L else ((now-session.startedMs-session.totalPausedMs-
+                        (session.pauseStartedMs?.let { now-it } ?: 0L)).coerceAtLeast(0L))/1000L
+                    val ticking = session != null && !session.isPaused
+                    view.setViewVisibility(R.id.widget_active_clock,if(ticking) View.VISIBLE else View.GONE)
+                    view.setViewVisibility(R.id.widget_active_static,if(ticking) View.GONE else View.VISIBLE)
+                    view.setChronometer(R.id.widget_active_clock,SystemClock.elapsedRealtime()-seconds*1000L,null,ticking)
+                    view.setTextViewText(R.id.widget_active_static,if(session==null) "—" else "%02d:%02d:%02d".format(seconds/3600,seconds/60%60,seconds%60))
+                    view.setTextViewText(R.id.widget_active_amount,if(session==null) "Откройте приложение" else "Основное: ${cash(session.earnedKopecks(now))} · при обновлении")
+                    view.setOnClickPendingIntent(R.id.widget_active_root,openApp(app))
                     manager.updateAppWidget(id,view)
                 }
             }
@@ -103,6 +128,12 @@ class NextShiftWidget : AppWidgetProvider() {
 }
 
 class MonthlyIncomeWidget : AppWidgetProvider() {
+    override fun onUpdate(c: Context,m: AppWidgetManager,ids: IntArray) {
+        updateInBackground(c,goAsync())
+    }
+}
+
+class ActiveShiftWidget : AppWidgetProvider() {
     override fun onUpdate(c: Context,m: AppWidgetManager,ids: IntArray) {
         updateInBackground(c,goAsync())
     }
