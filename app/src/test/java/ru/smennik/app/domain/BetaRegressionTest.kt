@@ -49,6 +49,12 @@ class BetaRegressionTest {
         assertEquals(0,summary.shifts)
         assertEquals(0L,summary.projectedKopecks)
     }
+    @Test fun calendarMarksOvernightOnlyAfterEnd() {
+        val plan = WorkShift(date,DayType.WORK,1200,480)
+        val morning = date.plusDays(1)
+        assertEquals(ScheduleDayStatus.PLANNED,scheduleDays(listOf(date),listOf(plan),emptyList(),null,morning,morning.atTime(7,59)).single().status)
+        assertEquals(ScheduleDayStatus.MISSED,scheduleDays(listOf(date),listOf(plan),emptyList(),null,morning,morning.atTime(8,0)).single().status)
+    }
     @Test fun csvRetainsNegativeCentsAndFiltersOtherJobs() {
         val paid=WagePayment(1,date,50,PaymentType.SALARY)
         val other=WagePayment(2,date,99999,PaymentType.SALARY,workplaceId=2)
