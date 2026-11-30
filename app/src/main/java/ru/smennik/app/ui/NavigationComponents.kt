@@ -100,7 +100,7 @@ internal fun PremiumNavIcon(index: Int, tint: Color) {
 
 @Composable
 internal fun PremiumSettingsScreen(isBusy: Boolean, automaticStartEnabled: Boolean,
-    appearance: Appearance, onAppearanceChange: (Appearance) -> Unit,
+    appearance: Appearance, onAppearanceChange: (Appearance) -> Unit, lastExport: Long,
     paydayEnabled: Boolean, onPaydayChange: (Boolean) -> Unit,
     person: Person, jobs: List<Workplace>, onAddPerson: () -> Unit, onRenamePerson: () -> Unit,
     onAddJob: () -> Unit, onOpenJob: (Long) -> Unit,
@@ -157,7 +157,7 @@ internal fun PremiumSettingsScreen(isBusy: Boolean, automaticStartEnabled: Boole
         Card(colors = CardDefaults.cardColors(containerColor = surface)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Напоминания о сменах", fontSize = 18.sp)
-                Text("Виджеты ближайшей смены и заработка доступны в меню рабочего стола Android.", color = textMuted)
+                Text("Виджеты ближайшей и активной смены, а также заработка доступны в меню рабочего стола Android. Они используют выбранный профиль и оформление Premium AMOLED.", color = textMuted)
                 OutlinedButton(onClick = onReminders, modifier = Modifier.fillMaxWidth()) { Text("Настроить") }
             }
         }
@@ -175,6 +175,7 @@ internal fun PremiumSettingsScreen(isBusy: Boolean, automaticStartEnabled: Boole
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Резервная копия", fontSize = 18.sp)
                 Text("Графики, фактические смены, тарифы и выплаты хранятся на устройстве. При восстановлении все профили заменяются. Индивидуальные настройки автозапуска сбрасываются к прежней общей настройке.", color = textMuted)
+                Text(if (lastExport > 0L) "Последний успешный экспорт: " + DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").format(Instant.ofEpochMilli(lastExport).atZone(ZoneId.systemDefault())) else "Успешный экспорт на этом устройстве пока не зарегистрирован.", color = textMuted, fontSize = 12.sp)
                 Button(onClick = onExport, enabled = !isBusy, modifier = Modifier.fillMaxWidth()) { Text("Экспорт JSON") }
                 OutlinedButton(onClick = onImport, enabled = !isBusy, modifier = Modifier.fillMaxWidth()) { Text("Восстановить из JSON") }
             }
