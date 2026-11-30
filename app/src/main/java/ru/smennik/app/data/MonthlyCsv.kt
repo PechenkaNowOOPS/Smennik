@@ -13,7 +13,9 @@ object MonthlyCsv {
             value.startsWith("-") || value.startsWith("@")) "'$value" else value
         return "\"" + sanitized.replace("\"", "\"\"") + "\""
     }
-    private fun row(vararg values: String): String = values.joinToString(";") { cell(it) } + "\r\n"
+    private fun row(vararg values: String): String = values.joinToString(";") { value ->
+        if (Regex("-?[0-9]+,[0-9]{2}").matches(value)) "\"$value\"" else cell(value)
+    } + "\r\n"
     private val dateTime = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
     fun generate(
@@ -25,7 +27,7 @@ object MonthlyCsv {
         val result = StringBuilder()
         result.append(row("СМЕННИК — ОТЧЁТ", workplace.name, month.toString()))
         result.append(row("Показатель","Сумма, ₽"))
-        fun money(value: Long) = "%d,%02d".format(value / 100, kotlin.math.abs(value % 100))
+        fun money(value: Long) = java.math.BigDecimal.valueOf(value,2).toPlainString().replace('.',',')
         result.append(row("Основное начисление",money(actual.baseKopecks)))
         result.append(row("В том числе оклад (оценка)",money(actual.salaryKopecks)))
         result.append(row("Ночная надбавка",money(actual.nightBonusKopecks)))
@@ -38,7 +40,7 @@ object MonthlyCsv {
         result.append(row(""))
         result.append(row("СМЕНЫ"))
         result.append(row("Дата","Начало","Окончание","Перерыв (мин)","Отработано (мин)","Ставка, ₽/ч","Фиксированная часть, ₽","Основное начисление, ₽"))
-        sessions.asSequence().filter { YearMonth.from(it.date) == month }
+        sessions.asSequence().filter { it.workplaceId == workplace.id && YearMonth.from(it.date) == month }
             .sortedBy { it.startedMs }.forEach { s ->
                 val finish = s.endedMs?.let { Instant.ofEpochMilli(it).atZone(zone).format(dateTime) }
                     ?: "В процессе"
@@ -56,7 +58,7 @@ object MonthlyCsv {
         result.append(row(""))
         result.append(row("ИНТЕРВАЛЫ ПЕРЕРЫВОВ"))
         result.append(row("Дата смены","Начало перерыва","Конец перерыва","Оплачиваемый"))
-        sessions.asSequence().filter { YearMonth.from(it.date) == month }
+        sessions.asSequence().filter { it.workplaceId == workplace.id && YearMonth.from(it.date) == month }
             .sortedBy { it.startedMs }.forEach { s ->
                 s.breaks.forEach { pause ->
                     result.append(row(s.date.toString(),
@@ -68,7 +70,7 @@ object MonthlyCsv {
         result.append(row(""))
         result.append(row("ОПЕРАЦИИ"))
         result.append(row("Дата операции","Расчётный месяц","Тип","Сумма, ₽"))
-        payments.asSequence().filter { it.period == month }
+        payments.asSequence().filter { it.workplaceId == workplace.id && it.period == month }
             .sortedBy { it.date }.forEach { p ->
                 result.append(row(p.date.toString(),p.period.toString(),p.type.name,money(p.amountKopecks)))
             }
