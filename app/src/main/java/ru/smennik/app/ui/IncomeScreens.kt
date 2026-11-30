@@ -113,7 +113,7 @@ internal fun FinanceScreen(
             hint = "Начислено + ${projection.futureShifts} будущих смен (${rubles(projection.futureBaseKopecks)}) + остаток текущей смены (${rubles(projection.activeRemainingKopecks)}) + остаток оклада (${rubles(projection.futureSalaryKopecks)}). Будущие доплаты и перерывы не прогнозируются.")
         if (projection.missedShifts + projection.dueShifts > 0) Text(
             "Не включены неучтённые смены: прошедшие ${projection.missedShifts}, текущие ${projection.dueShifts}. Внесите факт в графике.",
-            color = Color(0xFFFFC47A), fontSize = 12.sp)
+            color = AmoledPalette.Warning, fontSize = 12.sp)
         OutlinedButton(onClick = { rangeDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("Отчёт за произвольный период") }
         TariffSummary(workplace, month, isBusy) { tariffDialog = true }
         OutlinedButton(onClick = { scenarioDialog = true }, modifier = Modifier.fillMaxWidth()) {
@@ -157,7 +157,7 @@ internal fun FinanceScreen(
         ) { Text("⚙ Настроить доплаты", color = accentBlue) }
         Button(
             onClick = { addDialog = true }, enabled = !isBusy, modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = graphite)
+            colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = AmoledPalette.OnAccent)
         ) { Text("+ Выплата или корректировка") }
         Text("Операции за месяц", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         Text("Аванс и зарплата — полученные деньги. Премия и удержание — изменения начислений.", color = textMuted, fontSize = 12.sp)
@@ -177,7 +177,7 @@ internal fun FinanceScreen(
                     }
                     Text(rubles(entry.amountKopecks), color = accentBlue)
                     TextButton(enabled = !isBusy, onClick = { removeDialog = entry }) {
-                        Text("×", color = Color(0xFFFF8585), fontSize = 22.sp)
+                        Text("×", color = AmoledPalette.Error, fontSize = 22.sp)
                     }
                 }
             }
@@ -235,7 +235,7 @@ internal fun FinanceScreen(
                         FilterChip(selected = type == PaymentType.DEDUCTION,
                             onClick = { type = PaymentType.DEDUCTION }, label = { Text("Удержание") })
                     }
-                    if (error.isNotEmpty()) Text(error, color = Color(0xFFFF8585))
+                    if (error.isNotEmpty()) Text(error, color = AmoledPalette.Error)
                 }
             },
             confirmButton = {
@@ -339,13 +339,13 @@ internal fun StatisticsScreen(
         Button(
             onClick = { csvLauncher.launch("smennik-${workplace.id}-${month}.csv") },
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = graphite)
+            colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = AmoledPalette.OnAccent)
         ) { Text("↓ Экспортировать месяц в CSV") }
         Text("История отработанных смен", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         Button(
             onClick = { showManualEntry = true },
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = graphite)
+            colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = AmoledPalette.OnAccent)
         ) { Text("＋ Добавить пропущенную смену") }
         val completed = sessions.filter {
             !it.isRunning && YearMonth.from(it.date) == month
@@ -376,7 +376,7 @@ internal fun StatisticsScreen(
                             Text("Исправить", color = accentBlue)
                         }
                         TextButton(onClick = { deleteCandidate = shift }) {
-                            Text("Удалить", color = Color(0xFFFF8585))
+                            Text("Удалить", color = AmoledPalette.Error)
                         }
                     }
                 }
@@ -454,7 +454,7 @@ private fun CompletedSessionDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 Text("Сохраняется фактическая история, график не меняется.",
                     fontSize = 12.sp, color = textMuted)
-                if (error.isNotEmpty()) Text(error, color = Color(0xFFFF8585))
+                if (error.isNotEmpty()) Text(error, color = AmoledPalette.Error)
             }
         },
         confirmButton = {
@@ -528,7 +528,7 @@ private fun MonthlyGoalDialog(
                 )
                 Text("Значение 0 отключает отслеживание цели.",
                     color = textMuted,fontSize = 12.sp)
-                if (error.isNotEmpty()) Text(error,color = Color(0xFFFF8585))
+                if (error.isNotEmpty()) Text(error,color = AmoledPalette.Error)
             }
         },
         confirmButton = {
@@ -604,7 +604,7 @@ private fun PayRulesDialog(
                         "Новые правила применяются только к новым фактическим сменам. При ручном внесении старой смены используются текущие настройки. Проверьте правила вашего договора.",
                     color = textMuted, fontSize = 12.sp
                 )
-                if (error.isNotEmpty()) Text(error, color = Color(0xFFFF8585), fontSize = 12.sp)
+                if (error.isNotEmpty()) Text(error, color = AmoledPalette.Error, fontSize = 12.sp)
             }
         },
         confirmButton = {
@@ -640,7 +640,7 @@ private fun MoneyCard(label: String, value: String, highlighted: Boolean = false
     Card(colors = CardDefaults.cardColors(containerColor = surface), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(label, color = textMuted, fontSize = 13.sp)
-            Text(value, color = if (highlighted) accentBlue else Color.White,
+            Text(value, color = if (highlighted) accentBlue else AmoledPalette.Foreground,
                 fontWeight = FontWeight.Bold, fontSize = 25.sp)
             if (hint != null) Text(hint, color = textMuted, fontSize = 12.sp)
         }
