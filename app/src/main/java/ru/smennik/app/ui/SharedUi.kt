@@ -71,11 +71,11 @@ internal fun LoadErrorScreen(message: String, onRetry: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text("Не удалось открыть график", color = Color(0xFFFF8585), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("Не удалось открыть график", color = AmoledPalette.Error, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         Text(message, color = textMuted, textAlign = TextAlign.Center)
         Spacer(Modifier.height(16.dp))
-        Button(onClick = onRetry, colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = graphite)) {
+        Button(onClick = onRetry, colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = AmoledPalette.OnAccent)) {
             Text("Повторить")
         }
     }
