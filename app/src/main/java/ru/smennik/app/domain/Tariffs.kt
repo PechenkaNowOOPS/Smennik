@@ -70,7 +70,8 @@ fun plannedPayments(job: Workplace, month: YearMonth): List<PlannedPayment> {
 
 fun tariffMonthSummary(shifts: List<WorkShift>, month: YearMonth, jobs: List<Workplace>): MonthSummary {
     val index = jobs.associateBy { it.id }
-    val legacy = monthlySummary(shifts, month)
-    return legacy.copy(projectedKopecks = shifts.filter { YearMonth.from(it.date) == month }
+    val own = shifts.filter { it.workplaceId in index }
+    val legacy = monthlySummary(own, month)
+    return legacy.copy(projectedKopecks = own.filter { YearMonth.from(it.date) == month }
         .sumOf { it.projectedWithTariff(index[it.workplaceId]) } + jobs.distinctBy { it.id }.sumOf { salaryForMonth(it,month) })
 }
