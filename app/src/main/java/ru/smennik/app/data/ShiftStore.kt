@@ -411,6 +411,16 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
         } finally { db.endTransaction() }
     }
 
+    internal fun consistentSnapshot(): RepositorySnapshot {
+        val db = readableDatabase
+        db.beginTransactionNonExclusive()
+        try {
+            val result = RepositorySnapshot(all(), allSessions(), allPayments(), workplaces(), persons())
+            db.setTransactionSuccessful()
+            return result
+        } finally { db.endTransaction() }
+    }
+
     fun allSessions(): List<WorkSession> {
         val result = mutableListOf<WorkSession>()
         readableDatabase.query(
@@ -549,6 +559,7 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
                 ?: error("Активная смена не найдена.")
             val cv = ContentValues()
             if (item.pauseStartedMs == null) {
+                require(item.breaks.size < 64) { "Достигнут лимит перерывов. Завершите смену или исправьте её позже." }
                 require(nowMs >= item.startedMs)
                 cv.put("pause_started_ms", nowMs)
             } else {
