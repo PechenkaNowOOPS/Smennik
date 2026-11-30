@@ -66,7 +66,7 @@ internal fun PremiumSelector(label: String, value: String, enabled: Boolean,
             shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(10.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(label, color = textMuted, fontSize = 11.sp)
-                Text(value, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Text(value, color = AmoledPalette.Foreground, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontWeight = FontWeight.Medium, fontSize = 13.sp)
             }
             Text("⌄", color = accentBlue, fontSize = 18.sp)
@@ -100,6 +100,7 @@ internal fun PremiumNavIcon(index: Int, tint: Color) {
 
 @Composable
 internal fun PremiumSettingsScreen(isBusy: Boolean, automaticStartEnabled: Boolean,
+    appearance: Appearance, onAppearanceChange: (Appearance) -> Unit,
     paydayEnabled: Boolean, onPaydayChange: (Boolean) -> Unit,
     person: Person, jobs: List<Workplace>, onAddPerson: () -> Unit, onRenamePerson: () -> Unit,
     onAddJob: () -> Unit, onOpenJob: (Long) -> Unit,
@@ -123,6 +124,25 @@ internal fun PremiumSettingsScreen(isBusy: Boolean, automaticStartEnabled: Boole
             }
         }
         OutlinedButton(onClick = onAddJob, enabled = !isBusy, modifier = Modifier.fillMaxWidth()) { Text("+ Добавить работу") }
+        Text("Оформление", color = textMuted, fontSize = 13.sp)
+        Card(colors = CardDefaults.cardColors(containerColor = surface)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                AppearanceMode.entries.forEach { mode ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = appearance.mode == mode, onClick = { onAppearanceChange(appearance.copy(mode = mode)) })
+                        Text(when(mode) { AppearanceMode.AMOLED -> "Premium AMOLED"; AppearanceMode.DARK -> "Тёмная"; AppearanceMode.LIGHT -> "Светлая" })
+                    }
+                }
+                Text("Акцент", color = textMuted)
+                AccentChoice.entries.forEach { choice ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = appearance.accent == choice, onClick = { onAppearanceChange(appearance.copy(accent = choice)) })
+                        Text(when(choice) { AccentChoice.BLUE -> "Синий"; AccentChoice.MINT -> "Мятный"; AccentChoice.PURPLE -> "Фиолетовый"; AccentChoice.AMBER -> "Янтарный" },
+                            color = appearanceColors(appearance.copy(accent=choice)).accent)
+                    }
+                }
+            }
+        }
         Text("Автоматизация", color = textMuted, fontSize = 13.sp)
         Card(colors = CardDefaults.cardColors(containerColor = surface)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -204,7 +224,7 @@ internal fun ActiveShiftStrip(session: WorkSession, jobName: String, onOpen: () 
                 Text(jobName, color = textMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text("%02d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60),
-                fontFamily = FontFamily.Monospace, color = Color.White, fontSize = 17.sp)
+                fontFamily = FontFamily.Monospace, color = AmoledPalette.Foreground, fontSize = 17.sp)
         }
     }
 }
