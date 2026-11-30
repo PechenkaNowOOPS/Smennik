@@ -17,6 +17,7 @@ internal interface ShiftRepository : Closeable {
     fun allPayments(): List<WagePayment>
     fun workplaces(): List<Workplace>
     fun persons(): List<Person>
+    fun snapshot(): RepositorySnapshot
     fun startSession(date: LocalDate, rate: Long, nowMs: Long, workplaceId: Long): Unit
     fun togglePause(id: Long, nowMs: Long): Unit
     fun finishSession(id: Long, nowMs: Long): Unit
@@ -50,9 +51,6 @@ internal data class RepositorySnapshot(
     val persons: List<Person>
 )
 
-internal fun ShiftRepository.snapshot(): RepositorySnapshot =
-    RepositorySnapshot(all(), allSessions(), allPayments(), workplaces(), persons())
-
 /** Adapter preserves all existing validation, migration and SQL transactions. */
 internal class SqliteShiftRepository(context: Context) : ShiftRepository {
     private val store = ShiftStore(context.applicationContext)
@@ -61,6 +59,7 @@ internal class SqliteShiftRepository(context: Context) : ShiftRepository {
     override fun allPayments(): List<WagePayment> = store.allPayments()
     override fun workplaces(): List<Workplace> = store.workplaces()
     override fun persons(): List<Person> = store.persons()
+    override fun snapshot(): RepositorySnapshot = store.consistentSnapshot()
     override fun startSession(date: LocalDate, rate: Long, nowMs: Long, workplaceId: Long): Unit { store.startSession(date, rate, nowMs, workplaceId) }
     override fun togglePause(id: Long, nowMs: Long): Unit { store.togglePause(id, nowMs) }
     override fun finishSession(id: Long, nowMs: Long): Unit { store.finishSession(id, nowMs) }
