@@ -37,6 +37,7 @@ class MainActivity : ComponentActivity() {
                 onAddPerson = model::addPerson,
                 onRenamePerson = model::renamePerson,
                 onUpdatePayRules = model::updatePayRules,
+                onAddTariff = model::addTariff,
                 onUpdateMonthlyGoal = model::updateMonthlyGoal,
                 onExportBackup = model::exportBackup,
                 onImportBackup = model::importBackup,
@@ -47,6 +48,7 @@ class MainActivity : ComponentActivity() {
                 onRemovePayment = model::removePayment,
                 onEditFinishedSession = model::editFinishedSession,
                 onAddHistoricalSession = model::addHistoricalSession,
+                onConfirmAutomaticStart = model::confirmAutomaticStart,
                 onEditDetailedSession = model::editDetailedSession,
                 onDeleteFinishedSession = model::deleteFinishedSession,
                 onExportCsv = model::exportMonthlyCsv

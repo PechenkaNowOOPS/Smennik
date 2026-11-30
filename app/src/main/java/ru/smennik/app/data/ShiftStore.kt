@@ -9,7 +9,12 @@ import ru.smennik.app.domain.BulkPlan
 import ru.smennik.app.domain.Person
 import ru.smennik.app.domain.Workplace
 import ru.smennik.app.domain.CustomCycle
+import ru.smennik.app.domain.AutomaticStartReview
 import ru.smennik.app.domain.WorkSession
+import ru.smennik.app.domain.SessionPayRules
+import ru.smennik.app.domain.TariffVersion
+import org.json.JSONArray
+import ru.smennik.app.domain.sessionPayRules
 import ru.smennik.app.domain.WorkBreak
 import ru.smennik.app.domain.validateBreaks
 import ru.smennik.app.domain.WagePayment
@@ -19,11 +24,15 @@ import ru.smennik.app.domain.ShiftOrigin
 import ru.smennik.app.domain.WorkPattern
 import ru.smennik.app.domain.WorkShift
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.Instant
 import java.time.ZoneId
 
 /** Additive migrations: existing shifts and manual overrides are never erased. */
-class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", null, 8) {
+class ShiftStore internal constructor(context: Context, databaseName: String) :
+    SQLiteOpenHelper(context, databaseName, null, 11) {
+    constructor(context: Context) : this(context, "smennik.db")
+
     private fun createPeople(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS persons (
             id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -157,10 +166,14 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
         db.execSQL("ALTER TABLE work_sessions ADD COLUMN workplace_id INTEGER NOT NULL DEFAULT 1")
         db.execSQL("ALTER TABLE wage_payments ADD COLUMN workplace_id INTEGER NOT NULL DEFAULT 1")
         createBreaksTable(db)
+        addSessionPayRuleColumns(db)
+        addAccountingMonthColumn(db)
+        addTariffColumns(db)
+        addAutomaticStartReviewColumn(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        require(oldVersion in 1..7 && newVersion == 8) {
+        require(oldVersion in 1..10 && newVersion == 11) {
             "Нет безопасной миграции SQLite с $oldVersion на $newVersion"
         }
         if (oldVersion < 2) {
@@ -182,19 +195,98 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
         createBreaksTable(db)
         createPeople(db)
         // On v1-v3, createWorkplaces() already created person_id.
-        if (oldVersion >= 4)
+        if (oldVersion in 4..7)
             db.execSQL("ALTER TABLE workplaces ADD COLUMN person_id INTEGER NOT NULL DEFAULT 1")
+        if (oldVersion < 9) addSessionPayRuleColumns(db)
+        // Early v9 builds predate payment allocation. Some v10 databases came from that v9.
+        if (!hasAccountingMonthColumn(db)) addAccountingMonthColumn(db)
+        if (oldVersion < 10) addTariffColumns(db)
+        addAutomaticStartReviewColumn(db)
+    }
+
+    private fun addAutomaticStartReviewColumn(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE work_sessions ADD COLUMN auto_start_review TEXT NOT NULL DEFAULT 'UNKNOWN'")
+    }
+
+    private fun addTariffColumns(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE workplaces ADD COLUMN tariff_history TEXT NOT NULL DEFAULT '[]'")
+        db.execSQL("ALTER TABLE work_sessions ADD COLUMN snap_hourly INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE work_sessions ADD COLUMN snap_fixed INTEGER NOT NULL DEFAULT 0")
+    }
+
+    private fun hasAccountingMonthColumn(db: SQLiteDatabase): Boolean =
+        db.rawQuery("PRAGMA table_info(wage_payments)", null).use { columns ->
+            val name = columns.getColumnIndexOrThrow("name")
+            generateSequence { if (columns.moveToNext()) columns.getString(name) else null }
+                .any { it == "accounting_month" }
+        }
+
+    private fun addAccountingMonthColumn(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE wage_payments ADD COLUMN accounting_month TEXT")
+    }
+
+    private fun addSessionPayRuleColumns(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE work_sessions ADD COLUMN snap_night INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE work_sessions ADD COLUMN snap_overtime INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE work_sessions ADD COLUMN snap_after INTEGER NOT NULL DEFAULT 480")
+        // Historic rules were not stored before v9. Freeze the current legacy values.
+        db.execSQL("""UPDATE work_sessions SET
+            snap_night=COALESCE((SELECT night_bonus_percent FROM workplaces WHERE id=work_sessions.workplace_id),0),
+            snap_overtime=COALESCE((SELECT overtime_bonus_percent FROM workplaces WHERE id=work_sessions.workplace_id),0),
+            snap_after=COALESCE((SELECT overtime_after_minutes FROM workplaces WHERE id=work_sessions.workplace_id),480)""")
+    }
+
+    private fun readSessionPayRules(db: SQLiteDatabase, workplaceId: Long): SessionPayRules =
+        db.query("workplaces", arrayOf("night_bonus_percent","overtime_bonus_percent","overtime_after_minutes"),
+            "id=?", arrayOf(workplaceId.toString()), null, null, null).use { c ->
+            check(c.moveToFirst()) { "Место работы не найдено." }
+            SessionPayRules(c.getInt(0), c.getInt(1), c.getInt(2))
+        }
+
+    private fun ContentValues.putSessionPayRules(rules: SessionPayRules) {
+        put("snap_night",rules.nightBonusPercent)
+        put("snap_overtime",rules.overtimeBonusPercent)
+        put("snap_after",rules.overtimeAfterMinutes)
+        put("snap_hourly",if (rules.hourlyEnabled) 1 else 0)
+        put("snap_fixed",rules.fixedKopecks)
+    }
+
+    private fun readTariffs(db: SQLiteDatabase, id: Long): List<TariffVersion> =
+        db.query("workplaces", arrayOf("tariff_history"), "id=?", arrayOf(id.toString()), null,null,null).use { c ->
+            check(c.moveToFirst()) { "Место работы не найдено." }
+            TariffCodec.decode(JSONArray(c.getString(0)))
+        }
+
+    fun addTariff(id: Long, tariff: TariffVersion) {
+        require(!tariff.effectiveDate.isBefore(LocalDate.now())) { "Дата тарифа не может быть в прошлом." }
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val history = readTariffs(db,id)
+            require(history.size < 365 && history.none { it.effectiveDate == tariff.effectiveDate }) { "Тариф на эту дату уже существует или достигнут лимит." }
+            check(db.update("workplaces", ContentValues().apply {
+                put("tariff_history",TariffCodec.encode(history + tariff).toString())
+            }, "id=?", arrayOf(id.toString())) == 1)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    private fun ContentValues.putSessionTariff(db: SQLiteDatabase, id: Long, date: LocalDate, fallbackRate: Long) {
+        val tariff = readTariffs(db,id).filter { !it.effectiveDate.isAfter(date) }.maxByOrNull { it.effectiveDate }
+        val rules = readSessionPayRules(db,id)
+        put("hourly_kopecks",tariff?.hourlyKopecks ?: fallbackRate)
+        putSessionPayRules(if (tariff == null) rules else rules.copy(hourlyEnabled=tariff.hourlyEnabled,fixedKopecks=tariff.fixedKopecks))
     }
 
     fun workplaces(): List<Workplace> {
         val result = mutableListOf<Workplace>()
         readableDatabase.query("workplaces", arrayOf("id", "name", "hourly_kopecks",
             "night_bonus_percent", "overtime_bonus_percent", "overtime_after_minutes",
-            "monthly_goal_kopecks","person_id"),
+            "monthly_goal_kopecks","person_id","tariff_history"),
             null,null,null,null,"id ASC").use { c ->
             while (c.moveToNext()) result += Workplace(
                 c.getLong(0), c.getString(1), c.getLong(2),
-                c.getInt(3), c.getInt(4), c.getInt(5), c.getLong(6),c.getLong(7)
+                c.getInt(3), c.getInt(4), c.getInt(5), c.getLong(6),c.getLong(7), TariffCodec.decode(JSONArray(c.getString(8)))
             )
         }
         return result
@@ -261,6 +353,7 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
                 "id = ? AND ended_ms IS NOT NULL", arrayOf(id.toString())) == 1) {
                 "Завершённая смена не найдена."
             }
+            markAutomaticStartConfirmed(db, id)
             // Old editor edits a total duration, so obsolete itemized breaks must be removed.
             db.delete("session_breaks","session_id=?",arrayOf(id.toString()))
             db.setTransactionSuccessful()
@@ -292,7 +385,7 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
                 put("ended_ms",endMs)
                 putNull("pause_started_ms")
                 put("total_paused_ms",unpaid+legacyMinutes*60_000L)
-                put("hourly_kopecks",hourlyKopecks)
+                putSessionTariff(db,workplaceId,Instant.ofEpochMilli(startMs).atZone(ZoneId.systemDefault()).toLocalDate(),hourlyKopecks)
             })
             insertBreaks(db,id,breaks)
             db.setTransactionSuccessful()
@@ -325,9 +418,22 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
                 arrayOf(id.toString()))==1) { "Завершённая смена не найдена." }
             db.delete("session_breaks","session_id=?",arrayOf(id.toString()))
             insertBreaks(db,id,breaks)
+            markAutomaticStartConfirmed(db, id)
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
+
+    fun confirmAutomaticStart(id: Long) {
+        check(markAutomaticStartConfirmed(writableDatabase, id) == 1) {
+            "Смена уже проверена или недоступна для проверки."
+        }
+    }
+
+    private fun markAutomaticStartConfirmed(db: SQLiteDatabase, id: Long): Int =
+        db.update("work_sessions", ContentValues().apply {
+            put("auto_start_review", AutomaticStartReview.CONFIRMED.name)
+        }, "id=? AND ended_ms IS NOT NULL AND auto_start_review=?",
+            arrayOf(id.toString(), AutomaticStartReview.PENDING.name))
 
     fun deleteFinishedSession(id: Long) {
         val db = writableDatabase
@@ -342,11 +448,21 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
         } finally { db.endTransaction() }
     }
 
+    internal fun consistentSnapshot(): RepositorySnapshot {
+        val db = readableDatabase
+        db.beginTransactionNonExclusive()
+        try {
+            val result = RepositorySnapshot(all(), allSessions(), allPayments(), workplaces(), persons())
+            db.setTransactionSuccessful()
+            return result
+        } finally { db.endTransaction() }
+    }
+
     fun allSessions(): List<WorkSession> {
         val result = mutableListOf<WorkSession>()
         readableDatabase.query(
             "work_sessions",
-            arrayOf("id", "shift_date", "started_ms", "ended_ms", "pause_started_ms", "total_paused_ms", "hourly_kopecks", "workplace_id"),
+            arrayOf("id", "shift_date", "started_ms", "ended_ms", "pause_started_ms", "total_paused_ms", "hourly_kopecks", "workplace_id", "snap_night", "snap_overtime", "snap_after", "snap_hourly", "snap_fixed", "auto_start_review"),
             null, null, null, null, "started_ms DESC"
         ).use { c ->
             while (c.moveToNext()) result += WorkSession(
@@ -357,7 +473,9 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
                 pauseStartedMs = if (c.isNull(4)) null else c.getLong(4),
                 totalPausedMs = c.getLong(5),
                 hourlyKopecks = c.getLong(6),
-                workplaceId = c.getLong(7)
+                workplaceId = c.getLong(7),
+                payRules = SessionPayRules(c.getInt(8), c.getInt(9), c.getInt(10), c.getInt(11)!=0, c.getLong(12)),
+                automaticStartReview = AutomaticStartReview.valueOf(c.getString(13))
             )
         }
         if (result.isEmpty()) return result
@@ -379,13 +497,14 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
     fun allPayments(): List<WagePayment> {
         val result = mutableListOf<WagePayment>()
         readableDatabase.query(
-            "wage_payments", arrayOf("id", "payment_date", "amount_kopecks", "type", "workplace_id"),
+            "wage_payments", arrayOf("id", "payment_date", "amount_kopecks", "type", "workplace_id", "accounting_month"),
             null, null, null, null, "payment_date DESC, id DESC"
         ).use { c ->
             while (c.moveToNext()) result += WagePayment(
                 id = c.getLong(0), date = LocalDate.parse(c.getString(1)),
                 amountKopecks = c.getLong(2), type = PaymentType.valueOf(c.getString(3)),
-                workplaceId = c.getLong(4)
+                workplaceId = c.getLong(4),
+                accountingMonth = if (c.isNull(5)) null else YearMonth.parse(c.getString(5))
             )
         }
         return result
@@ -409,7 +528,7 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
                 put("shift_date", date.toString())
                 put("workplace_id", workplaceId)
                 put("started_ms", nowMs)
-                put("hourly_kopecks", rate)
+                putSessionTariff(db,workplaceId,date,rate)
             })
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
@@ -461,7 +580,8 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
                 put("shift_date",shift.date.toString())
                 put("workplace_id",shift.workplaceId)
                 put("started_ms",startMs)
-                put("hourly_kopecks",shift.hourlyKopecks)
+                put("auto_start_review", AutomaticStartReview.PENDING.name)
+                putSessionTariff(db,shift.workplaceId,shift.date,shift.hourlyKopecks)
             })
             db.setTransactionSuccessful()
             return true
@@ -478,6 +598,7 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
                 ?: error("Активная смена не найдена.")
             val cv = ContentValues()
             if (item.pauseStartedMs == null) {
+                require(item.breaks.size < 64) { "Достигнут лимит перерывов. Завершите смену или исправьте её позже." }
                 require(nowMs >= item.startedMs)
                 cv.put("pause_started_ms", nowMs)
             } else {
@@ -514,7 +635,7 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
         } finally { db.endTransaction() }
     }
 
-    fun addPayment(date: LocalDate, amount: Long, type: PaymentType, workplaceId: Long = 1) {
+    fun addPayment(date: LocalDate, amount: Long, type: PaymentType, workplaceId: Long = 1, accountingMonth: YearMonth? = null) {
         require(amount in 1..100_000_000_00L)
         ensureWorkplace(writableDatabase,workplaceId)
         writableDatabase.insertOrThrow("wage_payments", null, ContentValues().apply {
@@ -522,6 +643,7 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
             put("payment_date", date.toString())
             put("amount_kopecks", amount)
             put("type", type.name)
+            put("accounting_month", accountingMonth?.toString())
         })
     }
 
@@ -555,6 +677,7 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
                     put("overtime_after_minutes",job.overtimeAfterMinutes)
                     put("monthly_goal_kopecks",job.monthlyGoalKopecks)
                     put("person_id",job.personId)
+                    put("tariff_history",TariffCodec.encode(job.tariffs).toString())
                 })
             }
             snapshot.shifts.forEach {
@@ -568,8 +691,10 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
                     put("started_ms", item.startedMs)
                     if (item.endedMs == null) putNull("ended_ms") else put("ended_ms", item.endedMs)
                     if (item.pauseStartedMs == null) putNull("pause_started_ms") else put("pause_started_ms", item.pauseStartedMs)
+                    put("auto_start_review", item.automaticStartReview.name)
                     put("total_paused_ms", item.totalPausedMs)
                     put("hourly_kopecks", item.hourlyKopecks)
+                    putSessionPayRules(item.payRules ?: readSessionPayRules(db,item.workplaceId))
                 })
                 insertBreaks(db,sessionId,item.breaks)
             }
@@ -579,6 +704,7 @@ class ShiftStore(context: Context) : SQLiteOpenHelper(context, "smennik.db", nul
                     put("payment_date", item.date.toString())
                     put("amount_kopecks", item.amountKopecks)
                     put("type", item.type.name)
+                    put("accounting_month",item.accountingMonth?.toString())
                 })
             }
             db.setTransactionSuccessful()

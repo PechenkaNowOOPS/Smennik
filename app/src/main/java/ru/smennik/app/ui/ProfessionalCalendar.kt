@@ -2,6 +2,10 @@ package ru.smennik.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,23 +22,25 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import ru.smennik.app.domain.*
 import java.time.LocalDate
+import kotlinx.coroutines.delay
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.max
 
-private val bg = Color(0xFF101418)
-private val card = Color(0xFF1B2229)
-private val accent = Color(0xFFB7F34B)
-private val muted = Color(0xFF9AA5AF)
-private val softRed = Color(0xFFFF8585)
-private val amber = Color(0xFFFFBF69)
-private val blue = Color(0xFF7EB8F0)
-private val violet = Color(0xFFC39DF4)
+private val bg: Color @Composable get() = AmoledPalette.Background
+private val card: Color @Composable get() = AmoledPalette.Surface
+private val accent: Color @Composable get() = AmoledPalette.Accent
+private val muted: Color @Composable get() = AmoledPalette.Muted
+private val softRed: Color @Composable get() = AmoledPalette.Error
+private val amber: Color @Composable get() = AmoledPalette.Warning
+private val blue: Color @Composable get() = AmoledPalette.Positive
+private val violet: Color @Composable get() = AmoledPalette.Violet
 private val ru = Locale("ru", "RU")
 private val monthTitle = DateTimeFormatter.ofPattern("LLLL yyyy", ru)
 private val dayTitle = DateTimeFormatter.ofPattern("EEE, d MMMM", ru)
 
+@Composable
 private fun dayColor(type: DayType?): Color = when(type) {
     DayType.WORK -> accent
     DayType.OFF -> blue
@@ -60,6 +66,7 @@ private enum class CalendarMode { MONTH, WEEK, DAY }
  * One calendar can show a chosen workplace or every workplace; every edit
  * carries an explicit workplace id, so there is no ambiguous cross-job write.
  */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProfessionalCalendarScreen(
     shifts: List<WorkShift>,
@@ -68,27 +75,39 @@ fun ProfessionalCalendarScreen(
     filterWorkplaceId: Long?,
     onEdit: (LocalDate, Long) -> Unit,
     onPattern: (LocalDate) -> Unit,
+    onAddActual: suspend (Long, Long, Long, Long, List<WorkBreak>, Int) -> Result<Unit>,
+    onConfirmAutomaticStart: suspend (Long) -> Result<Unit>,
+    onEditActual: suspend (Long, Long, Long, Long, List<WorkBreak>, Int) -> Result<Unit>,
     onBulk: suspend (BulkPlan) -> Result<Unit>,
     onMove: suspend (ShiftMove) -> Result<Unit>
 ) {
-    var focus by remember { mutableStateOf(LocalDate.now()) }
-    var mode by remember { mutableStateOf(CalendarMode.MONTH) }
+    var focusEpoch by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
+    val focus = LocalDate.ofEpochDay(focusEpoch)
+    fun setFocus(date: LocalDate) { focusEpoch = date.toEpochDay() }
+    var mode by rememberSaveable { mutableStateOf(CalendarMode.MONTH) }
     var batchMode by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<LocalDate>()) }
     var showBulk by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
+    var actualJob by remember { mutableStateOf<Long?>(null) }
+    var actualSession by remember { mutableStateOf<WorkSession?>(null) }
+    var actualDate by remember { mutableStateOf<LocalDate?>(null) }
+    var chooseJob by remember { mutableStateOf(false) }
+    var chooseActual by remember { mutableStateOf(false) }
     val visible = if (filterWorkplaceId == null) shifts
         else shifts.filter { it.workplaceId == filterWorkplaceId }
     val allConflicts = remember(shifts) { findShiftConflicts(shifts) }
     val byDate = remember(visible) { visible.groupBy { it.date } }
     val currentMonth = YearMonth.from(focus)
-    val monthSummary = monthlySummary(visible, currentMonth)
+    val monthSummary = tariffMonthSummary(visible, currentMonth, workplaces.filter { filterWorkplaceId == null || it.id == filterWorkplaceId })
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while(true) { nowMs = System.currentTimeMillis(); delay(60_000L) } }
+    val monthActual = workplaces.filter { filterWorkplaceId == null || it.id == filterWorkplaceId }.map { job ->
+        actualMonthSummary(sessions.filter { it.workplaceId == job.id }, emptyList(), currentMonth, nowMs, job)
+    }
+    val actualMinutes = monthActual.sumOf { it.minutes }
+    val actualEarnings = monthActual.sumOf { it.earnedKopecks }
     val dates: List<LocalDate> = when (mode) {
-        CalendarMode.MONTH -> {
-            val first = currentMonth.atDay(1)
-            val monday = first.minusDays((first.dayOfWeek.value - 1).toLong())
-            (0 until 42).map { monday.plusDays(it.toLong()) }
-        }
+        CalendarMode.MONTH -> monthGrid(currentMonth)
         CalendarMode.WEEK -> {
             val monday = focus.minusDays((focus.dayOfWeek.value - 1).toLong())
             (0 until 7).map { monday.plusDays(it.toLong()) }
@@ -106,19 +125,21 @@ fun ProfessionalCalendarScreen(
     val conflictingDays = conflicts.flatMap {
         listOf(it.first.date,it.second.date,it.from.toLocalDate())
     }.toSet()
-    val completedDays = remember(sessions) {
-        sessions.filter { !it.isRunning }.map { it.date }.toSet()
+    val nowLocal = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+    val today = nowLocal.toLocalDate()
+    val dayIndex = remember(dates, shifts, sessions, filterWorkplaceId, nowLocal) {
+        scheduleDays(dates, shifts, sessions, filterWorkplaceId, today, nowLocal).associateBy { it.date }
     }
     LaunchedEffect(filterWorkplaceId, mode) {
         selected = emptySet()
         batchMode = false
     }
     fun step(direction: Long) {
-        focus = when (mode) {
+        setFocus(when (mode) {
             CalendarMode.MONTH -> focus.plusMonths(direction)
             CalendarMode.WEEK -> focus.plusWeeks(direction)
             CalendarMode.DAY -> focus.plusDays(direction)
-        }
+        })
     }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -126,7 +147,10 @@ fun ProfessionalCalendarScreen(
         verticalArrangement = Arrangement.spacedBy(11.dp)
     ) {
         Spacer(Modifier.height(5.dp))
-        Text("Календарь", fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("График", fontSize = 30.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { setFocus(LocalDate.now()) }) { Text("Сегодня") }
+        }
         Text(if (filterWorkplaceId == null) "Общий график всех мест работы"
             else workplaces.firstOrNull { it.id == filterWorkplaceId }?.name.orEmpty(),
             color = muted, fontSize = 13.sp)
@@ -165,55 +189,62 @@ fun ProfessionalCalendarScreen(
             dates.chunked(7).forEach { week ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     week.forEach { day ->
-                        val entries = byDate[day].orEmpty()
-                        val active = entries.count { it.type == DayType.WORK }
-                        val baseColor = if (day in selected) Color(0xFF42552C) else
-                            if (day == LocalDate.now()) Color(0xFF293139) else card
+                        val info = dayIndex.getValue(day)
+                        val entries = info.plans
+                        val active = info.plannedCount
+                        val baseColor = if (day in selected || day == focus) AmoledPalette.Selected else
+                            if (day == today) AmoledPalette.Raised else card
                         val highlighted = day in conflictingDays
                         Column(
                             Modifier.weight(1f).height(72.dp)
                                 .background(baseColor, RoundedCornerShape(10.dp))
-                                .clickable {
-                                    if (batchMode) {
-                                        selected = if (day in selected) selected - day else selected + day
-                                    } else {
-                                        focus = day
-                                        mode = CalendarMode.DAY
+                                .combinedClickable(
+                                    onClick = {
+                                        if (batchMode) selected = toggleScheduleSelection(selected, day)
+                                        else setFocus(day)
+                                    },
+                                    onLongClick = {
+                                        batchMode = true
+                                        if (day !in selected) selected = toggleScheduleSelection(selected, day)
                                     }
-                                }.padding(top = 7.dp),
+                                ).padding(top = 7.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(day.dayOfMonth.toString(),
                                 color = if (YearMonth.from(day) != currentMonth &&
-                                    mode == CalendarMode.MONTH) muted else Color.White,
+                                    mode == CalendarMode.MONTH) muted else AmoledPalette.Foreground,
                                 fontWeight = if (day == LocalDate.now()) FontWeight.Bold
                                     else FontWeight.Normal)
-                            if (highlighted) Text("!", color = softRed, fontWeight = FontWeight.Bold)
-                            else if (active > 0) Text(if (active > 1) "${active}●" else "●",
-                                color = accent, fontSize = 11.sp)
-                            else {
-                                val leave = entries.firstOrNull()
-                                if (leave != null) Text("●", color = dayColor(leave.type), fontSize = 11.sp)
-                                else if (day in completedDays) Text("✓", color = accent, fontSize = 11.sp)
+                            if (active > 0) Text("${info.plannedMinutes / 60}ч", color = accent, fontSize = 10.sp, maxLines = 1)
+                            else if (entries.isNotEmpty()) Text("●", color = dayColor(entries.first().type), fontSize = 10.sp)
+                            val marker = when (info.status) {
+                                ScheduleDayStatus.ACTIVE -> "▶" to amber
+                                ScheduleDayStatus.COMPLETED -> "✓" to AmoledPalette.Positive
+                                ScheduleDayStatus.UNPLANNED_ACTUAL -> "+" to AmoledPalette.Positive
+                                ScheduleDayStatus.MISSED -> "!" to softRed
+                                else -> null
                             }
+                            if (highlighted) Text("!", color = softRed, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            else if (marker != null) Text(marker.first, color = marker.second, fontSize = 11.sp)
+                            else if (info.hasActual) Text("✓", color = AmoledPalette.Positive, fontSize = 11.sp)
                         }
                     }
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf(
-                DayType.WORK to "Смена",
-                DayType.VACATION to "Отпуск",
-                DayType.SICK to "Больничный",
-                DayType.HOLIDAY to "Праздник"
-            ).forEach { (kind, title) ->
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("8ч План", color = accent, fontSize = 11.sp)
+            Text("✓ Факт", color = AmoledPalette.Positive, fontSize = 11.sp)
+            Text("▶ Активна", color = amber, fontSize = 11.sp)
+            Text("! Пропуск / конфликт", color = softRed, fontSize = 11.sp)
+            listOf(DayType.OFF to "Выходной", DayType.VACATION to "Отпуск",
+                DayType.SICK to "Больничный", DayType.HOLIDAY to "Праздник").forEach { (kind, title) ->
                 Text("● $title", color = dayColor(kind), fontSize = 10.sp)
             }
         }
         if (conflicts.isNotEmpty()) {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF3B292B))) {
+            Card(colors = CardDefaults.cardColors(containerColor = AmoledPalette.Raised)) {
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
                     Text("⚠ Найдено пересечений: ${conflicts.size}",
                         color = softRed, fontWeight = FontWeight.Bold)
@@ -224,7 +255,7 @@ fun ProfessionalCalendarScreen(
                             ?: "Работа ${conflict.second.workplaceId}"
                         Text("${conflict.from.format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))}: " +
                             "$left / $right · ${conflict.overlapMinutes} мин",
-                            color = Color.White, fontSize = 12.sp)
+                            color = AmoledPalette.Foreground, fontSize = 12.sp)
                     }
                 }
             }
@@ -234,8 +265,13 @@ fun ProfessionalCalendarScreen(
                 Text("▣ Выбрать несколько дней", color = accent)
             }
         } else {
-            Text("Выбрано дней: ${selected.size}. Нажимай на клетки календаря.",
-                color = muted, fontSize = 12.sp)
+            Text("Выбрано дней: ${selected.size} / 93", color = muted, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = {
+                    selected = selectScheduleRange(selected, (1..currentMonth.lengthOfMonth()).map { currentMonth.atDay(it) })
+                }) { Text("Весь месяц") }
+                TextButton(onClick = { selected = emptySet() }) { Text("Снять выбор") }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Button(enabled = selected.isNotEmpty() && selected.size <= 93,
                     onClick = { showBulk = true },
@@ -255,7 +291,8 @@ fun ProfessionalCalendarScreen(
                 Text(selectedDay.format(dayTitle).replaceFirstChar { it.uppercase(ru) },
                     fontWeight = FontWeight.Bold, fontSize = 19.sp)
                 val items = byDate[selectedDay].orEmpty().sortedBy { it.workplaceId }
-                if (items.isEmpty()) Text("На этот день записей нет", color = muted)
+                Text("План", color = muted, fontSize = 12.sp)
+                if (items.isEmpty()) Text("Плановых записей нет", color = muted)
                 items.forEach { entry ->
                     val name = workplaces.firstOrNull { it.id == entry.workplaceId }?.name
                         ?: "Работа ${entry.workplaceId}"
@@ -265,7 +302,7 @@ fun ProfessionalCalendarScreen(
                             Text(
                                 if (entry.type == DayType.WORK)
                                     "${displayTime(entry.startMinutes)}–${displayTime(entry.endMinutes)} · " +
-                                        moneyLabel(entry.projectedKopecks)
+                                        moneyLabel(entry.projectedWithTariff(workplaces.firstOrNull { it.id == entry.workplaceId }))
                                 else dayLabel(entry.type),
                                 color = muted, fontSize = 12.sp
                             )
@@ -280,7 +317,7 @@ fun ProfessionalCalendarScreen(
                     (filterWorkplaceId == null || it.workplaceId == filterWorkplaceId)
                 }.sortedBy { it.startedMs }
                 if (actualDay.isNotEmpty()) {
-                    HorizontalDivider(color=Color(0xFF39443F))
+                    HorizontalDivider(color=AmoledPalette.Border)
                     Text("ФАКТИЧЕСКИ ОТРАБОТАНО",color=accent,
                         fontSize=12.sp,fontWeight=FontWeight.Bold)
                     actualDay.forEach { recorded ->
@@ -288,7 +325,7 @@ fun ProfessionalCalendarScreen(
                         val nowMs = System.currentTimeMillis()
                         val breakdown = actualMonthSummary(
                             listOf(recorded),emptyList(),
-                            YearMonth.from(recorded.date),nowMs,job)
+                            YearMonth.from(recorded.date),nowMs,job,includeSalary = false)
                         val intervalCount = recorded.breaks.size
                         val unpaid = recorded.totalPausedMs/60_000
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -304,26 +341,38 @@ fun ProfessionalCalendarScreen(
                                 color=muted,fontSize=12.sp)
                             if (recorded.isRunning)
                                 Text("Смена ещё идёт",color=amber,fontSize=12.sp)
+                            else if (job != null) TextButton(onClick = {
+                                actualJob = job.id
+                                actualDate = recorded.date
+                                actualSession = recorded
+                            }) { Text("Исправить факт") }
                         }
                     }
                 }
-                val target = filterWorkplaceId ?: workplaces.firstOrNull()?.id
-                if (target != null) OutlinedButton(
-                    onClick = { onEdit(selectedDay, target) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (filterWorkplaceId == null)
-                        "+ Добавить / править у основного работодателя" else "+ Изменить день",
-                        color = accent)
+                if (workplaces.isNotEmpty()) {
+                    Button(onClick = {
+                        if (filterWorkplaceId != null) onEdit(selectedDay, filterWorkplaceId)
+                        else { chooseActual = false; chooseJob = true }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Добавить / изменить план") }
+                    OutlinedButton(onClick = {
+                        if (filterWorkplaceId != null) {
+                            actualJob = filterWorkplaceId; actualDate = selectedDay; actualSession = null
+                        } else { chooseActual = true; chooseJob = true }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Внести фактическую смену") }
                 }
             }
         }
         Card(colors = CardDefaults.cardColors(containerColor = card)) {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                Text("План на месяц", fontWeight = FontWeight.SemiBold)
-                Text("${monthSummary.shifts} смен · ${monthSummary.hours} ч " +
-                    "${monthSummary.remainderMinutes} мин · ${moneyLabel(monthSummary.projectedKopecks)}",
-                    fontSize = 14.sp, color = accent)
+                Text("План и факт за месяц", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                Text("План: ${monthSummary.shifts} смен · ${monthSummary.hours} ч " +
+                    "${monthSummary.remainderMinutes} мин", fontSize = 13.sp, color = muted)
+                Text(moneyLabel(monthSummary.projectedKopecks), fontSize = 20.sp, color = accent)
+                HorizontalDivider(color = AmoledPalette.Border, modifier = Modifier.padding(vertical = 8.dp))
+                Text("Факт: ${monthActual.sumOf { it.completedSessions }} завершено · ${actualMinutes / 60} ч ${actualMinutes % 60} мин",
+                    fontSize = 13.sp, color = muted)
+                Text(moneyLabel(actualEarnings), color = AmoledPalette.Positive, fontSize = 20.sp)
+                Text("Начисления оценочные, выплаты учитываются в доходах.", color = muted, fontSize = 11.sp)
             }
         }
         if (filterWorkplaceId != null) OutlinedButton(
@@ -332,9 +381,34 @@ fun ProfessionalCalendarScreen(
         ) { Text("⚡ Автозаполнение графика", color = accent) }
         Spacer(Modifier.height(22.dp))
     }
+    if (chooseJob) AlertDialog(
+        onDismissRequest = { chooseJob = false },
+        title = { Text("Выберите место работы") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+            workplaces.forEach { job ->
+                TextButton(onClick = {
+                    chooseJob = false
+                    if (chooseActual) { actualJob = job.id; actualDate = focus; actualSession = null }
+                    else onEdit(focus, job.id)
+                }, modifier = Modifier.fillMaxWidth()) { Text(job.name) }
+            }
+        } },
+        confirmButton = { TextButton(onClick = { chooseJob = false }) { Text("Отмена") } }
+    )
+    val editingJob = workplaces.firstOrNull { it.id == actualJob }
+    val editingDate = actualDate
+    if (editingJob != null && editingDate != null) {
+        HistoricalWorkDialog(existing = actualSession, workplace = editingJob, initialDate = editingDate,
+            onDismiss = { actualJob = null; actualDate = null; actualSession = null },
+            onConfirmAutomaticStart = onConfirmAutomaticStart,
+            onSave = { session, start, end, rate, breaks, legacy ->
+                if (session != null) onEditActual(session.id, start, end, rate, breaks, legacy)
+                else onAddActual(editingJob.id, start, end, rate, breaks, legacy)
+            })
+    }
     if (showBulk && selected.isNotEmpty()) {
         BulkEditDialog(
-            dates = selected.sorted(), workplaces = workplaces,
+            dates = selected.sorted(), workplaces = workplaces, existing = shifts,
             defaultJob = filterWorkplaceId ?: workplaces.firstOrNull()?.id ?: 1L,
             onDismiss = { showBulk = false },
             onApply = { plan ->
@@ -364,6 +438,7 @@ private fun BulkEditDialog(
     dates: List<LocalDate>,
     workplaces: List<Workplace>,
     defaultJob: Long,
+    existing: List<WorkShift>,
     onDismiss: () -> Unit,
     onApply: suspend (BulkPlan) -> Result<Unit>,
     onMove: suspend (ShiftMove) -> Result<Unit>
@@ -389,8 +464,11 @@ private fun BulkEditDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text("Выбрано: ${dates.size}. Изменится только выбранный работодатель.",
+                val existingDates = existing.filter { it.workplaceId == employer }.map { it.date }.toSet()
+                val occupied = dates.count { it in existingDates }
+                Text("Выбрано: ${dates.size}. Уже заполнено: $occupied. Свободно: ${dates.size - occupied}.",
                     color = muted, fontSize = 12.sp)
+                Text("Изменяется только план выбранного работодателя; фактическое время сохраняется.", color = muted, fontSize = 12.sp)
                 workplaces.forEach { workplace ->
                     FilterChip(
                         selected = employer == workplace.id,
@@ -413,6 +491,14 @@ private fun BulkEditDialog(
                     supportingText = { Text("Положительное число — вперёд, отрицательное — назад") },
                     singleLine = true
                 )
+                if (moveMode) {
+                    val offset = offsetText.toLongOrNull()?.takeIf { it in -31L..31L && it != 0L }
+                    if (offset != null) {
+                        val sources = dates.toSet()
+                        val blocked = dates.count { val dest = it.plusDays(offset); dest !in sources && dest in existingDates }
+                        Text("Нет исходных записей: ${dates.size - occupied}. Занятые даты назначения: $blocked.", color = if (blocked > 0) amber else muted, fontSize = 12.sp)
+                    }
+                }
                 if (!moveMode) listOf(
                     DayType.WORK to "Рабочие смены",
                     DayType.OFF to "Выходные",
@@ -480,7 +566,7 @@ private fun BulkEditDialog(
                     } else {
                         val from = if (kind == DayType.WORK) parseTime(start) else 480
                         val until = if (kind == DayType.WORK) parseTime(finish) else 1200
-                        val rubles = pay.toLongOrNull()
+                        val rubles = if (kind == DayType.WORK) pay.toLongOrNull() else 0L
                         if (from == null || until == null || rubles == null ||
                             rubles !in 0..100_000) {
                             error = "Проверь время и ставку."
@@ -575,7 +661,7 @@ fun AllWorkStatisticsScreen(
                         Text(period.format(DateTimeFormatter.ofPattern("MMM yy",ru)),
                             Modifier.width(64.dp),fontSize=12.sp,color=muted)
                         Box(Modifier.weight(1f).height(13.dp)
-                            .background(Color(0xFF334039),RoundedCornerShape(5.dp))) {
+                            .background(AmoledPalette.Selected,RoundedCornerShape(5.dp))) {
                             if (value > 0) Box(
                                 Modifier.fillMaxWidth((value.toFloat()/maxValue).coerceIn(0f,1f))
                                     .fillMaxHeight()
@@ -595,7 +681,7 @@ fun AllWorkStatisticsScreen(
 }
 
 @Composable
-private fun InsightCard(title: String, number: String, tint: Color = Color.White) {
+private fun InsightCard(title: String, number: String, tint: Color = AmoledPalette.Foreground) {
     Card(modifier=Modifier.fillMaxWidth(),
         colors=CardDefaults.cardColors(containerColor=card)) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {

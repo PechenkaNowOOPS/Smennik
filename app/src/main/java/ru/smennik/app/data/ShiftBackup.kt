@@ -4,7 +4,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import ru.smennik.app.domain.Person
 import ru.smennik.app.domain.Workplace
+import ru.smennik.app.domain.AutomaticStartReview
 import ru.smennik.app.domain.WorkSession
+import ru.smennik.app.domain.SessionPayRules
 import ru.smennik.app.domain.WorkBreak
 import ru.smennik.app.domain.WagePayment
 import ru.smennik.app.domain.PaymentType
@@ -13,12 +15,13 @@ import ru.smennik.app.domain.ShiftOrigin
 import ru.smennik.app.domain.WorkShift
 import java.security.MessageDigest
 import java.time.LocalDate
+import java.time.YearMonth
 
 /** Versioned JSON backup with a checksum over the exact serialized payload. */
 object ShiftBackup {
     const val MAX_BYTES = 5 * 1024 * 1024
     private const val FORMAT = "ru.smennik.backup"
-    private const val VERSION = 9
+    private const val VERSION = 13
     private const val MAX_SHIFTS = 100_000
 
     data class Snapshot(
@@ -68,6 +71,7 @@ object ShiftBackup {
         require(sessions.size <= MAX_SHIFTS && payments.size <= MAX_SHIFTS)
         val sessionEntries = JSONArray()
         sessions.sortedBy { it.startedMs }.forEach { s ->
+            require(s.breaks.size <= 1024) { "Слишком много перерывов для резервной копии." }
             sessionEntries.put(JSONObject()
                 .put("date", s.date.toString())
                 .put("startedMs", s.startedMs)
@@ -76,6 +80,13 @@ object ShiftBackup {
                 .put("totalPausedMs", s.totalPausedMs)
                 .put("hourlyKopecks", s.hourlyKopecks)
                 .put("workplaceId", s.workplaceId)
+                .put("automaticStartReview", s.automaticStartReview.name)
+                .put("payRules", s.payRules?.let { rules -> JSONObject()
+                    .put("nightBonusPercent", rules.nightBonusPercent)
+                    .put("overtimeBonusPercent", rules.overtimeBonusPercent)
+                    .put("overtimeAfterMinutes", rules.overtimeAfterMinutes)
+                    .put("hourlyEnabled",rules.hourlyEnabled).put("fixedKopecks",rules.fixedKopecks)
+                } ?: JSONObject.NULL)
                 .put("breaks", JSONArray().apply {
                     s.breaks.sortedBy { it.startMs }.forEach { pause ->
                         put(JSONObject()
@@ -91,7 +102,8 @@ object ShiftBackup {
                 .put("date", p.date.toString())
                 .put("amountKopecks", p.amountKopecks)
                 .put("type", p.type.name)
-                .put("workplaceId",p.workplaceId))
+                .put("workplaceId",p.workplaceId)
+                .put("accountingMonth",p.accountingMonth?.toString() ?: JSONObject.NULL))
         }
         val workplaceEntries = JSONArray()
         workplaces.sortedBy { it.id }.forEach { w ->
@@ -101,7 +113,7 @@ object ShiftBackup {
                 .put("overtimeBonusPercent",w.overtimeBonusPercent)
                 .put("overtimeAfterMinutes",w.overtimeAfterMinutes)
                 .put("monthlyGoalKopecks",w.monthlyGoalKopecks)
-                .put("personId",w.personId))
+                .put("personId",w.personId).put("tariffs",TariffCodec.encode(w.tariffs)))
         }
         val peopleEntries = JSONArray()
         persons.sortedBy { it.id }.forEach { person ->
@@ -164,7 +176,8 @@ object ShiftBackup {
                     overtimeBonusPercent = if (fileVersion >= 5) w.getInt("overtimeBonusPercent") else 0,
                     overtimeAfterMinutes = if (fileVersion >= 5) w.getInt("overtimeAfterMinutes") else 480,
                     monthlyGoalKopecks = if (fileVersion >= 7) w.getLong("monthlyGoalKopecks") else 0L,
-                    personId = if (fileVersion >= 9) w.getLong("personId") else 1L)
+                    personId = if (fileVersion >= 9) w.getLong("personId") else 1L,
+                    tariffs = if (fileVersion >= 11) TariffCodec.decode(w.getJSONArray("tariffs")) else emptyList())
             }
             require(result.any { it.id == 1L } && result.map { it.id }.toSet().size == result.size)
             require(result.all { job -> persons.any { it.id == job.personId } })
@@ -210,7 +223,7 @@ object ShiftBackup {
                 workplaceId = if (fileVersion >= 4) x.getLong("workplaceId") else 1L,
                 breaks = if (fileVersion >= 8) {
                     val pauseArray = x.getJSONArray("breaks")
-                    require(pauseArray.length() <= 64) { "Слишком много перерывов." }
+                    require(pauseArray.length() <= 1024) { "Слишком много перерывов." }
                     List(pauseArray.length()) { p ->
                         val pause = pauseArray.getJSONObject(p)
                         WorkBreak(
@@ -219,15 +232,28 @@ object ShiftBackup {
                             pause.getBoolean("paid")
                         )
                     }
-                } else emptyList()
+                } else emptyList(),
+                payRules = if (fileVersion >= 10 && !x.isNull("payRules")) {
+                    val rules = x.getJSONObject("payRules")
+                    SessionPayRules(rules.getInt("nightBonusPercent"), rules.getInt("overtimeBonusPercent"),
+                        rules.getInt("overtimeAfterMinutes"),
+                        if (fileVersion >= 11) rules.getBoolean("hourlyEnabled") else true,
+                        if (fileVersion >= 11) rules.getLong("fixedKopecks") else 0L)
+                } else null,
+                automaticStartReview = if (fileVersion >= 13) {
+                    AutomaticStartReview.valueOf(x.getString("automaticStartReview"))
+                } else AutomaticStartReview.UNKNOWN
             ).also { session ->
                 // An old file can have a single ongoing break, but never invalid intervals.
-                if (session.endedMs != null) {
-                    val knownUnpaid = session.breaks.filterNot { it.paid }
-                        .sumOf { it.endMs-it.startMs }
-                    require(knownUnpaid <= session.totalPausedMs) {
-                        "Перерывы превышают неоплачиваемое время смены."
-                    }
+                val knownUnpaid = session.breaks.filterNot { it.paid }
+                    .sumOf { it.endMs-it.startMs }
+                require(knownUnpaid <= session.totalPausedMs) {
+                    "Перерывы превышают неоплачиваемое время смены."
+                }
+                if (session.endedMs == null && session.breaks.isNotEmpty()) {
+                    val lastEnd = session.breaks.maxOf { it.endMs }
+                    require(session.pauseStartedMs == null || session.pauseStartedMs >= lastEnd)
+                    ru.smennik.app.domain.validateBreaks(session.startedMs,lastEnd,session.breaks,allowNoWork = true)
                 }
             }
         }
@@ -244,7 +270,8 @@ object ShiftBackup {
                 date = LocalDate.parse(x.getString("date")),
                 amountKopecks = x.getLong("amountKopecks"),
                 type = PaymentType.valueOf(x.getString("type")),
-                workplaceId = if (fileVersion >= 4) x.getLong("workplaceId") else 1L
+                workplaceId = if (fileVersion >= 4) x.getLong("workplaceId") else 1L,
+                accountingMonth = if (fileVersion >= 10 && !x.isNull("accountingMonth")) YearMonth.parse(x.getString("accountingMonth")) else null
             )
         }
         require(sessions.all { it.workplaceId in workplaces.map(Workplace::id) } &&
