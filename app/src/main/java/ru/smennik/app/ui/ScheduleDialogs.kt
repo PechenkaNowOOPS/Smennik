@@ -104,17 +104,17 @@ private fun CalendarScreen(
                     Column(
                         modifier = Modifier.weight(1f).height(60.dp)
                             .background(
-                                if (working && isThisMonth) Color(0xFF202D49)
-                                else if (date == today) Color(0xFF20232B) else surface,
+                                if (working && isThisMonth) AmoledPalette.Selected
+                                else if (date == today) AmoledPalette.Raised else surface,
                                 RoundedCornerShape(11.dp)
                             ).clickable { month = YearMonth.from(date); onEdit(date) }.padding(top = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(date.dayOfMonth.toString(),
-                            color = if (!isThisMonth) Color(0xFF59646F) else if (working) accentBlue else Color.White,
+                            color = if (!isThisMonth) Color(0xFF59646F) else if (working) accentBlue else AmoledPalette.Foreground,
                             fontWeight = if (working || date == today) FontWeight.Bold else FontWeight.Normal)
                         when {
-                            isThisMonth && date in activeDates -> Text("▶", color = Color(0xFFFFC47A), fontSize = 11.sp)
+                            isThisMonth && date in activeDates -> Text("▶", color = AmoledPalette.Warning, fontSize = 11.sp)
                             isThisMonth && date in completedDates -> Text("✓", color = accentBlue, fontSize = 11.sp)
                             working -> Text("●", color = accentBlue, fontSize = 11.sp)
                             shift?.type == DayType.OFF && isThisMonth -> Text("—", color = textMuted, fontSize = 11.sp)
@@ -140,7 +140,7 @@ private fun CalendarScreen(
             }
         }
         Spacer(Modifier.height(14.dp))
-        Button(onClick = { onEdit(today) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = graphite)) {
+        Button(onClick = { onEdit(today) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = AmoledPalette.OnAccent)) {
             Text("+ Добавить или изменить смену сегодня")
         }
         OutlinedButton(onClick = { onPattern(month.atDay(1)) }, modifier = Modifier.fillMaxWidth()) {
@@ -216,8 +216,8 @@ internal fun EditShiftDialog(
                 }
                 OutlinedTextField(value = hourlyRubles, onValueChange = { hourlyRubles = it }, label = { Text("Ставка, ₽/час") }, singleLine = true)
                 Text("Равное время начала и конца — смена 24 часа. Более раннее окончание — следующий день.", fontSize = 12.sp, color = textMuted)
-                if (validation.isNotEmpty()) Text(validation, color = Color(0xFFFF8585), fontSize = 13.sp)
-                if (operationError.isNotEmpty()) Text(operationError, color = Color(0xFFFF8585), fontSize = 13.sp)
+                if (validation.isNotEmpty()) Text(validation, color = AmoledPalette.Error, fontSize = 13.sp)
+                if (operationError.isNotEmpty()) Text(operationError, color = AmoledPalette.Error, fontSize = 13.sp)
                 listOf(
                     DayType.OFF to "Выходной",
                     DayType.VACATION to "Отпуск",
@@ -231,7 +231,7 @@ internal fun EditShiftDialog(
                     }
                 }
                 if (old != null) TextButton(enabled = !disabled, onClick = ::clearDay) {
-                    Text("Очистить день", color = Color(0xFFFF8585))
+                    Text("Очистить день", color = AmoledPalette.Error)
                 }
             }
         },
@@ -314,9 +314,9 @@ internal fun PatternDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = replaceExisting, enabled = !disabled,
                         onCheckedChange = { replaceExisting = it })
-                    Text("Заменить ВСЕ дни периода, включая ручные", color = Color(0xFFFFC47A), fontSize = 12.sp)
+                    Text("Заменить ВСЕ дни периода, включая ручные", color = AmoledPalette.Warning, fontSize = 12.sp)
                 }
-                if (replaceExisting) Text("Внимание: все записи за эти 90 дней будут заменены. Сначала экспортируйте резервную копию.", color = Color(0xFFFF8585), fontSize = 12.sp)
+                if (replaceExisting) Text("Внимание: все записи за эти 90 дней будут заменены. Сначала экспортируйте резервную копию.", color = AmoledPalette.Error, fontSize = 12.sp)
                 Text("Для 5/2 рабочие дни — понедельник–пятница. Совпадающее начало и окончание = 24 ч.", color = textMuted, fontSize = 12.sp)
                 ShiftTimeRangePickerField(
                     start=start,
@@ -333,7 +333,7 @@ internal fun PatternDialog(
                     label = { Text("Ставка, ₽/час") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
-                if (validation.isNotEmpty()) Text(validation, color = Color(0xFFFF8585), fontSize = 13.sp)
+                if (validation.isNotEmpty()) Text(validation, color = AmoledPalette.Error, fontSize = 13.sp)
                 OutlinedTextField(
                     value = customCycle,
                     onValueChange = { customCycle = it.uppercase(russian).take(60) },
