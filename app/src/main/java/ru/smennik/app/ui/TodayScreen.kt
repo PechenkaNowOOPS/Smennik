@@ -470,7 +470,7 @@ internal fun TodayScreen(
             val minutes = session.workedMinutes(nowMs)
             AlertDialog(onDismissRequest = { finishCandidate = null },
                 title = { Text("Завершить смену?") },
-                text = { Text("Отработано: ${minutes / 60} ч ${minutes % 60} мин. Основное начисление после завершения: ${rubles(session.earnedKopecks(nowMs) + session.fixedPayKopecks)}. Проверьте фактическое время; после завершения его можно исправить.") },
+                text = { Text("Отработано: ${minutes / 60} ч ${minutes % 60} мин. Основное начисление после завершения: ${rubles(session.earnedKopecks(nowMs) + if (session.workedMillis(nowMs)>0L) session.fixedPayKopecks else 0L)}. Проверьте фактическое время; после завершения его можно исправить.") },
                 confirmButton = { Button(enabled = !isBusy, onClick = {
                     finishCandidate = null
                     onFinishWork(id)
