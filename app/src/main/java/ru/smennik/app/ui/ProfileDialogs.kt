@@ -81,7 +81,7 @@ internal fun AddWorkplaceDialog(
                 )
                 Text("У нового места работы собственный календарь, учёт времени и выплаты.",
                     color = textMuted, fontSize = 12.sp)
-                if (error.isNotBlank()) Text(error, color = Color(0xFFFF8585))
+                if (error.isNotBlank()) Text(error, color = AmoledPalette.Error)
             }
         },
         confirmButton = {
@@ -160,7 +160,7 @@ internal fun AboutDialog(onDismiss: () -> Unit) {
                     "Офлайн-планировщик рабочих смен. Данные хранятся на телефоне.",
                     color = textMuted, fontSize = 13.sp
                 )
-                HorizontalDivider(color = Color(0xFF32353D))
+                HorizontalDivider(color = AmoledPalette.Border)
                 Text("История обновлений", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 versionHistory.forEach { entry ->
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -168,7 +168,7 @@ internal fun AboutDialog(onDismiss: () -> Unit) {
                         Text(entry.notes, fontSize = 13.sp)
                     }
                 }
-                HorizontalDivider(color = Color(0xFF32353D))
+                HorizontalDivider(color = AmoledPalette.Border)
                 Text(
                     "Перед переустановкой приложения сохраните JSON-копию графика. " +
                         "Обновления поверх предыдущих версий требуют одинакового сертификата подписи.",
@@ -179,7 +179,7 @@ internal fun AboutDialog(onDismiss: () -> Unit) {
         confirmButton = {
             Button(
                 onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = graphite)
+                colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = AmoledPalette.OnAccent)
             ) { Text("Готово") }
         }
     )
@@ -229,7 +229,7 @@ internal fun ReminderSettingsDialog(onDismiss: () -> Unit) {
                         "Точное время не гарантируется.",
                     color = textMuted, fontSize = 12.sp
                 )
-                if (error.isNotEmpty()) Text(error, color = Color(0xFFFF8585), fontSize = 12.sp)
+                if (error.isNotEmpty()) Text(error, color = AmoledPalette.Error, fontSize = 12.sp)
             }
         },
         confirmButton = {
