@@ -15,8 +15,9 @@ data class WorkBreak(val startMs: Long, val endMs: Long, val paid: Boolean = fal
 }
 
 /** Validates a complete set of timed breaks before persisting a transaction. */
-fun validateBreaks(startMs: Long, endMs: Long, breaks: List<WorkBreak>) {
-    require(breaks.size <= 64) { "Слишком много перерывов (максимум 64)." }
+fun validateBreaks(startMs: Long, endMs: Long, breaks: List<WorkBreak>, allowNoWork: Boolean = false) {
+    require(endMs >= startMs)
+    require(allowNoWork || breaks.size <= 64) { "Слишком много перерывов (максимум 64)." }
     var previousEnd = startMs
     for (item in breaks.sortedBy { it.startMs }) {
         require(item.startMs >= startMs && item.endMs <= endMs) {
@@ -26,7 +27,7 @@ fun validateBreaks(startMs: Long, endMs: Long, breaks: List<WorkBreak>) {
         previousEnd = item.endMs
     }
     val unpaid = breaks.filterNot { it.paid }.sumOf { it.endMs-it.startMs }
-    require(unpaid < endMs-startMs) { "Неоплачиваемые перерывы не могут занимать всю смену." }
+    require(if (allowNoWork) unpaid <= endMs-startMs else unpaid < endMs-startMs) { "Неоплачиваемые перерывы не могут занимать всю смену." }
 }
 
 /** Rules captured when a session is created; old in-memory records may use the legacy fallback. */
@@ -65,23 +66,24 @@ data class WorkSession(
         require(pauseStartedMs == null || (endedMs == null && pauseStartedMs >= startedMs))
         require(totalPausedMs >= 0)
         require(hourlyKopecks in 0..10_000_000L)
-        if (endedMs != null) validateBreaks(startedMs, endedMs, breaks)
+        if (endedMs != null) validateBreaks(startedMs, endedMs, breaks, allowNoWork = true)
     }
 
     val isRunning: Boolean get() = endedMs == null
     val isPaused: Boolean get() = pauseStartedMs != null
 
-    fun workedMinutes(atMs: Long): Long {
+    fun workedMillis(atMs: Long): Long {
         val end = endedMs ?: maxOf(atMs, startedMs)
         val elapsed = (end - startedMs).coerceAtLeast(0)
         val openPause = pauseStartedMs?.let { (end - it).coerceAtLeast(0) } ?: 0
-        return ((elapsed - totalPausedMs - openPause).coerceAtLeast(0)) / 60_000
+        return (elapsed - totalPausedMs - openPause).coerceAtLeast(0)
     }
+    fun workedMinutes(atMs: Long): Long = workedMillis(atMs) / 60_000L
 
     val effectiveHourlyKopecks: Long get() = if (payRules?.hourlyEnabled == false) 0L else hourlyKopecks
     val fixedPayKopecks: Long get() = payRules?.fixedKopecks ?: 0L
     fun earnedKopecks(atMs: Long): Long = workedMinutes(atMs) * effectiveHourlyKopecks / 60 +
-        if (isRunning) 0L else fixedPayKopecks
+        if (isRunning || workedMillis(atMs) == 0L) 0L else fixedPayKopecks
 }
 
 enum class PaymentType { ADVANCE, SALARY, BONUS, DEDUCTION }
@@ -128,11 +130,12 @@ fun estimatedNightMinutes(session: WorkSession, nowMs: Long, zone: ZoneId): Long
     val rawNight = nightOverlap(session.startedMs,end)
     val knownUnpaid = session.breaks.filterNot { it.paid }
     val knownUnpaidMs = knownUnpaid.sumOf { it.endMs-it.startMs }
-    val exactNightPause = knownUnpaid.sumOf { nightOverlap(it.startMs,it.endMs) }
-    val unitemizedPause = (session.totalPausedMs-knownUnpaidMs).coerceAtLeast(0) +
-        (session.pauseStartedMs?.let { (end-it).coerceAtLeast(0) } ?: 0L)
+    val openPauseMs = session.pauseStartedMs?.let { (end-it).coerceAtLeast(0) } ?: 0L
+    val exactNightPause = knownUnpaid.sumOf { nightOverlap(it.startMs,it.endMs) } +
+        (session.pauseStartedMs?.let { nightOverlap(it,end) } ?: 0L)
+    val unitemizedPause = (session.totalPausedMs-knownUnpaidMs).coerceAtLeast(0)
     val freeNight = (rawNight-exactNightPause).coerceAtLeast(0)
-    val freeElapsed = (elapsed-knownUnpaidMs).coerceAtLeast(1)
+    val freeElapsed = (elapsed-knownUnpaidMs-openPauseMs).coerceAtLeast(1)
     val remainingNight = (freeNight-
         freeNight*unitemizedPause.coerceAtMost(freeElapsed)/freeElapsed).coerceAtLeast(0)
     return min(session.workedMinutes(nowMs),remainingNight/60_000L)
@@ -166,8 +169,8 @@ fun actualMonthSummary(
     zone: ZoneId = ZoneId.systemDefault(),
     includeSalary: Boolean = true
 ): ActualMonthSummary {
-    val selected = sessions.filter { YearMonth.from(it.date) == month }
-    val received = payments.filter { it.period == month }
+    val selected = sessions.filter { YearMonth.from(it.date) == month && (workplace == null || it.workplaceId == workplace.id) }
+    val received = payments.filter { it.period == month && (workplace == null || it.workplaceId == workplace.id) }
     val salary = if (includeSalary && workplace != null) accruedSalary(workplace,month,
         Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()) else 0L
     val base = selected.sumOf { it.earnedKopecks(nowMs) } + salary
