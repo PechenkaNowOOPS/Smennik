@@ -108,6 +108,8 @@ fun SmennikApp(
     var showAddPerson by remember { mutableStateOf(false) }
     var showRenamePerson by remember { mutableStateOf(false) }
     val localContext = LocalContext.current
+    var appearance by remember { mutableStateOf(readAppearance(localContext)) }
+    val colors = appearanceColors(appearance)
     var automationRevision by remember { mutableIntStateOf(0) }
     var automaticStartSaving by remember { mutableStateOf(false) }
     val personPrefs = localContext.getSharedPreferences("smennik_selected_person",0)
@@ -191,16 +193,16 @@ fun SmennikApp(
         }
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(
-        primary = accentBlue, onPrimary = graphite,
-        background = graphite, onBackground = Color.White,
-        surface = surface, onSurface = Color.White,
-        surfaceVariant = AmoledPalette.Raised, onSurfaceVariant = textMuted,
-        primaryContainer = AmoledPalette.Selected, onPrimaryContainer = Color.White,
-        secondaryContainer = AmoledPalette.Selected, onSecondaryContainer = Color.White,
-        outline = AmoledPalette.Border, outlineVariant = AmoledPalette.Border,
-        error = Color(0xFFFF8585)
-    ), shapes = Shapes(
+    val baseScheme = if (appearance.light) lightColorScheme() else darkColorScheme()
+    val scheme = baseScheme.copy(primary = colors.accent, onPrimary = colors.onAccent,
+        background = colors.background, onBackground = colors.foreground,
+        surface = colors.surface, onSurface = colors.foreground,
+        surfaceVariant = colors.raised, onSurfaceVariant = colors.muted,
+        primaryContainer = colors.selected, onPrimaryContainer = colors.foreground,
+        secondaryContainer = colors.selected, onSecondaryContainer = colors.foreground,
+        outline = colors.border, outlineVariant = colors.border, error = colors.error)
+    CompositionLocalProvider(LocalAppColors provides colors) {
+    MaterialTheme(colorScheme = scheme, shapes = Shapes(
         extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(10.dp),
         medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(22.dp),
         extraLarge = RoundedCornerShape(28.dp)
@@ -227,7 +229,7 @@ fun SmennikApp(
                             label = { Text(destination.label, fontSize = 12.sp, maxLines = 1) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = accentBlue, selectedTextColor = accentBlue,
-                                indicatorColor = Color(0xFF202D49),
+                                indicatorColor = AmoledPalette.Selected,
                                 unselectedIconColor = textMuted, unselectedTextColor = textMuted
                             )
                         )
@@ -250,7 +252,7 @@ fun SmennikApp(
                                 !state.isBusy, Modifier.weight(1f)) { close ->
                                 state.persons.forEach { person ->
                                     DropdownMenuItem(
-                                        text = { Text(person.name, color = if (selectedPerson.id == person.id) accentBlue else Color.White) },
+                                        text = { Text(person.name, color = if (selectedPerson.id == person.id) accentBlue else AmoledPalette.Foreground) },
                                         onClick = {
                                             close()
                                             selectedPersonId = person.id
@@ -271,11 +273,11 @@ fun SmennikApp(
                             PremiumSelector("Место работы", if (selectedId == 0L) "Все работы" else selectedWorkplace.name,
                                 !state.isBusy, Modifier.weight(1f)) { close ->
                                 if (route.allowsAllWorkplaces) {
-                                    DropdownMenuItem(text = { Text("Все работы", color = if (selectedId == 0L) accentBlue else Color.White) },
+                                    DropdownMenuItem(text = { Text("Все работы", color = if (selectedId == 0L) accentBlue else AmoledPalette.Foreground) },
                                         onClick = { close(); selectedWorkplaceId = 0L })
                                 }
                                 personWorkplaces.forEach { job ->
-                                    DropdownMenuItem(text = { Text(job.name, color = if (selectedId == job.id) accentBlue else Color.White) },
+                                    DropdownMenuItem(text = { Text(job.name, color = if (selectedId == job.id) accentBlue else AmoledPalette.Foreground) },
                                         onClick = { close(); selectedWorkplaceId = job.id })
                                 }
                                 HorizontalDivider(color = AmoledPalette.Border)
@@ -344,6 +346,8 @@ fun SmennikApp(
                     )
                     route == AppRoute.PROFILE -> PremiumSettingsScreen(
                         isBusy = state.isBusy || automaticStartSaving || paydaySaving,
+                        appearance = appearance,
+                        onAppearanceChange = { value -> appearance = value; saveAppearance(localContext,value) },
                         paydayEnabled = paydayEnabled,
                         onPaydayChange = { value ->
                             if (value && android.os.Build.VERSION.SDK_INT >= 33 && !ShiftReminders.notificationsAllowed(localContext))
@@ -469,7 +473,7 @@ fun SmennikApp(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Импорт заменит текущие записи графика данными из резервной копии.")
                         Text("Файл будет проверен перед изменением данных. Это действие нельзя отменить.", color = textMuted)
-                        restoreError?.let { Text(it, color = Color(0xFFFF8585)) }
+                        restoreError?.let { Text(it, color = AmoledPalette.Error) }
                     }
                 },
                 confirmButton = {
@@ -492,4 +496,5 @@ fun SmennikApp(
             )
         }
     }
+}
 }
