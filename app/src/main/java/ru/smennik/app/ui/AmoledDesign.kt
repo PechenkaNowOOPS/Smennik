@@ -55,20 +55,65 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-internal object AmoledPalette {
-    val Background = Color.Black
-    val Surface = Color(0xFF101114)
-    val Raised = Color(0xFF17191E)
-    val Accent = Color(0xFF82ABFF)
-    val Muted = Color(0xFFA4A8B3)
-    val Border = Color(0xFF32353D)
-    val Selected = Color(0xFF202D49)
-    val Positive = Color(0xFF75D9AE)
+internal enum class AppearanceMode { AMOLED, DARK, LIGHT }
+internal enum class AccentChoice { BLUE, MINT, PURPLE, AMBER }
+internal data class Appearance(val mode: AppearanceMode = AppearanceMode.AMOLED, val accent: AccentChoice = AccentChoice.BLUE) {
+    val light get() = mode == AppearanceMode.LIGHT
 }
-internal val graphite = AmoledPalette.Background
-internal val surface = AmoledPalette.Surface
-internal val accentBlue = AmoledPalette.Accent
-internal val textMuted = AmoledPalette.Muted
+internal fun readAppearance(context: android.content.Context): Appearance {
+    val p = context.getSharedPreferences("smennik_appearance",0)
+    return Appearance(
+        AppearanceMode.entries.firstOrNull { it.name == p.getString("mode",null) } ?: AppearanceMode.AMOLED,
+        AccentChoice.entries.firstOrNull { it.name == p.getString("accent",null) } ?: AccentChoice.BLUE)
+}
+internal fun saveAppearance(context: android.content.Context, value: Appearance) {
+    context.getSharedPreferences("smennik_appearance",0).edit().putString("mode",value.mode.name)
+        .putString("accent",value.accent.name).apply()
+}
+internal data class AppColors(val background: Color,val surface: Color,val raised: Color,val accent: Color,
+    val muted: Color,val border: Color,val selected: Color,val positive: Color,val foreground: Color,
+    val onAccent: Color,val error: Color,val warning: Color,val violet: Color)
+internal fun appearanceColors(a: Appearance): AppColors {
+    val accent = when(a.accent) {
+        AccentChoice.BLUE -> if(a.light) Color(0xFF2458A7) else Color(0xFF82ABFF)
+        AccentChoice.MINT -> if(a.light) Color(0xFF087451) else Color(0xFF75D9AE)
+        AccentChoice.PURPLE -> if(a.light) Color(0xFF7040AC) else Color(0xFFC39DF4)
+        AccentChoice.AMBER -> if(a.light) Color(0xFF925100) else Color(0xFFFFBF69)
+    }
+    return AppColors(
+        if(a.light) Color(0xFFF3F5F9) else if(a.mode == AppearanceMode.AMOLED) Color.Black else Color(0xFF14171C),
+        if(a.light) Color.White else if(a.mode == AppearanceMode.AMOLED) Color(0xFF101114) else Color(0xFF20252D),
+        if(a.light) Color(0xFFE7EBF3) else Color(0xFF292E38),accent,
+        if(a.light) Color(0xFF505A6D) else Color(0xFFA4A8B3),
+        if(a.light) Color(0xFFBAC2D0) else Color(0xFF32353D),
+        if(a.light) Color(0xFFDCE6F7) else Color(0xFF202D49),
+        if(a.light) Color(0xFF087451) else Color(0xFF75D9AE),
+        if(a.light) Color(0xFF172031) else Color.White,
+        if(a.light) Color.White else Color.Black,
+        if(a.light) Color(0xFFB3261E) else Color(0xFFFF8585),
+        if(a.light) Color(0xFF925100) else Color(0xFFFFBF69),
+        if(a.light) Color(0xFF7040AC) else Color(0xFFC39DF4))
+}
+internal val LocalAppColors = staticCompositionLocalOf { appearanceColors(Appearance()) }
+internal object AmoledPalette {
+    val Background: Color @Composable get() = LocalAppColors.current.background
+    val Surface: Color @Composable get() = LocalAppColors.current.surface
+    val Raised: Color @Composable get() = LocalAppColors.current.raised
+    val Accent: Color @Composable get() = LocalAppColors.current.accent
+    val Muted: Color @Composable get() = LocalAppColors.current.muted
+    val Border: Color @Composable get() = LocalAppColors.current.border
+    val Selected: Color @Composable get() = LocalAppColors.current.selected
+    val Positive: Color @Composable get() = LocalAppColors.current.positive
+    val Foreground: Color @Composable get() = LocalAppColors.current.foreground
+    val OnAccent: Color @Composable get() = LocalAppColors.current.onAccent
+    val Error: Color @Composable get() = LocalAppColors.current.error
+    val Warning: Color @Composable get() = LocalAppColors.current.warning
+    val Violet: Color @Composable get() = LocalAppColors.current.violet
+}
+internal val graphite: Color @Composable get() = AmoledPalette.Background
+internal val surface: Color @Composable get() = AmoledPalette.Surface
+internal val accentBlue: Color @Composable get() = AmoledPalette.Accent
+internal val textMuted: Color @Composable get() = AmoledPalette.Muted
 internal val russian = Locale("ru", "RU")
 internal val dayFormatter = DateTimeFormatter.ofPattern("d MMMM, EEEE", russian)
 internal val monthFormatter = DateTimeFormatter.ofPattern("LLLL yyyy", russian)
