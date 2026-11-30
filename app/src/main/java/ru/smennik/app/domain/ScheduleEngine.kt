@@ -2,6 +2,7 @@ package ru.smennik.app.domain
 
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.LocalDateTime
 
 internal enum class ScheduleDayStatus { EMPTY, REST, PLANNED, ACTIVE, COMPLETED, MISSED, UNPLANNED_ACTUAL }
 
@@ -19,7 +20,7 @@ internal data class ScheduleDay(
 
 internal fun scheduleDays(
     dates: List<LocalDate>, shifts: List<WorkShift>, sessions: List<WorkSession>,
-    filterWorkplaceId: Long?, today: LocalDate
+    filterWorkplaceId: Long?, today: LocalDate, now: LocalDateTime = today.atStartOfDay()
 ): List<ScheduleDay> {
     val plans = shifts.filter { filterWorkplaceId == null || it.workplaceId == filterWorkplaceId }.groupBy { it.date }
     val actual = sessions.filter { filterWorkplaceId == null || it.workplaceId == filterWorkplaceId }.groupBy { it.date }
@@ -28,10 +29,9 @@ internal fun scheduleDays(
         val a = actual[date].orEmpty()
         val work = p.filter { it.type == DayType.WORK }
         val missing = work.any { plan -> a.none { it.workplaceId == plan.workplaceId } }
-        // A past accounting date is not necessarily a missed night shift: its end
-        // must be before today's midnight. Today's elapsed shifts are handled by WorkdayEngine.
+        // Compare the planned end, including an overnight end on the next day.
         val pastUnrecorded = work.any { plan ->
-            plan.endsAt.toLocalDate().isBefore(today) && a.none { it.workplaceId == plan.workplaceId }
+            !plan.endsAt.isAfter(now) && a.none { it.workplaceId == plan.workplaceId }
         }
         val status = when {
             a.any { it.isRunning } -> ScheduleDayStatus.ACTIVE
