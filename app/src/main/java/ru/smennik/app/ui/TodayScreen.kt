@@ -173,7 +173,7 @@ internal fun TodayScreen(
                         onClick = { val plan = currentShift?.takeUnless { workday.phase == WorkdayPhase.COMPLETED || workday.phase == WorkdayPhase.MISSED }
                             onStartWork(plan?.date ?: today, plan?.hourlyKopecks ?: defaultRate) },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = graphite)
+                        colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = AmoledPalette.OnAccent)
                     ) { Text(when (workday.phase) {
                         WorkdayPhase.WAITING -> "Начать раньше"
                         WorkdayPhase.COMPLETED, WorkdayPhase.REST, WorkdayPhase.MISSED -> "Начать новую смену"
@@ -181,13 +181,13 @@ internal fun TodayScreen(
                     }) }
                     if (activeElsewhere) Text(
                         "Сначала завершите активную смену на другом месте работы.",
-                        color = Color(0xFFFFC47A), fontSize = 12.sp)
+                        color = AmoledPalette.Warning, fontSize = 12.sp)
                     if (currentShift == null) Text(
                         "Без графика используется ставка выбранного места работы.",
                         color = textMuted, fontSize = 12.sp)
                 } else {
                     Text(when (workday.phase) { WorkdayPhase.PAUSED -> "● ПЕРЕРЫВ"; WorkdayPhase.OVERTIME -> "● СВЕРХ ГРАФИКА"; else -> "● СМЕНА ИДЁТ" },
-                        color = if (activeSession.isPaused) Color(0xFFFFC47A) else accentBlue,
+                        color = if (activeSession.isPaused) AmoledPalette.Warning else accentBlue,
                         fontWeight = FontWeight.Bold)
                     val countedMs = (nowMs - activeSession.startedMs -
                         activeSession.totalPausedMs -
@@ -218,7 +218,7 @@ internal fun TodayScreen(
                                 Text("%02d:%02d:%02d".format(workedSeconds / 3600L,
                                     (workedSeconds / 60L) % 60L, workedSeconds % 60L),
                                     fontSize = 30.sp, fontFamily = FontFamily.Monospace,
-                                    color = Color.White, fontWeight = FontWeight.Medium)
+                                    color = AmoledPalette.Foreground, fontWeight = FontWeight.Medium)
                                 Text("Отработано", color = textMuted, fontSize = 12.sp)
                             }
                         }
@@ -252,7 +252,7 @@ internal fun TodayScreen(
                                         "ВРЕМЯ СМЕНЫ ПО ГРАФИКУ ВЫШЛО"
                                     else "ДО КОНЦА СМЕНЫ",
                                     color = if (countdown.isFinishedBySchedule)
-                                        Color(0xFFFFC47A) else textMuted,
+                                        AmoledPalette.Warning else textMuted,
                                     fontSize = 12.sp, fontWeight = FontWeight.Bold
                                 )
                                 Text(
@@ -261,7 +261,7 @@ internal fun TodayScreen(
                                             countdown.overdueSeconds else countdown.remainingSeconds
                                     ),
                                     color = if (countdown.isFinishedBySchedule)
-                                        Color(0xFFFFC47A) else accentBlue,
+                                        AmoledPalette.Warning else accentBlue,
                                     fontSize = 26.sp,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Medium
@@ -294,7 +294,7 @@ internal fun TodayScreen(
                             "План: ${limit / 60} ч ${limit % 60} мин · " +
                                 if (diff >= 0L) "Переработка: ${diff} мин"
                                 else "Осталось по плану: ${-diff} мин",
-                            color = if (diff > 0) Color(0xFFFFC47A) else textMuted,
+                            color = if (diff > 0) AmoledPalette.Warning else textMuted,
                             fontSize = 12.sp
                         )
                     }
@@ -311,7 +311,7 @@ internal fun TodayScreen(
                         Button(enabled = !isBusy,
                             onClick = { finishCandidate = activeSession.id },
                             modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = graphite)
+                            colors = ButtonDefaults.buttonColors(containerColor = accentBlue, contentColor = AmoledPalette.OnAccent)
                         ) { Text("Завершить") }
                     }
                     if (!WorkdayNotifications.allowed(notificationContext) &&
@@ -393,7 +393,7 @@ internal fun TodayScreen(
             border = BorderStroke(1.dp, AmoledPalette.Border)) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Фактически заработано", color = textMuted, fontSize = 13.sp)
-                Text(rubles(actualSummary.earnedKopecks), color = Color.White,
+                Text(rubles(actualSummary.earnedKopecks), color = AmoledPalette.Foreground,
                     fontWeight = FontWeight.SemiBold, fontSize = 34.sp)
                 Text("${actualSummary.completedSessions} завершённых смен · ${actualSummary.minutes / 60} ч ${actualSummary.minutes % 60} мин",
                     color = textMuted, fontSize = 12.sp)
