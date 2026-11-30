@@ -242,8 +242,9 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun exportBackup(uri: Uri): Result<Unit> = runOperation {
             writeMutex.withLock {
                 withContext(Dispatchers.IO) {
-                    val bytes = ShiftBackup.encode(repository.all(), repository.allSessions(), repository.allPayments(),
-                        repository.workplaces(),repository.persons())
+                    val snapshot = repository.snapshot()
+                    val bytes = ShiftBackup.encode(snapshot.shifts, snapshot.sessions, snapshot.payments,
+                        snapshot.workplaces,snapshot.persons)
                     val output = resolver.openOutputStream(uri, "w")
                         ?: throw IOException("Не удалось открыть выбранный файл для записи.")
                     output.use { it.write(bytes) }
