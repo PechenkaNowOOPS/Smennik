@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
@@ -110,6 +111,18 @@ fun SmennikApp(
     val localContext = LocalContext.current
     var appearance by remember { mutableStateOf(readAppearance(localContext)) }
     val colors = appearanceColors(appearance)
+    val backupPrefs = localContext.getSharedPreferences("smennik_backup_status",0)
+    var lastExport by remember { mutableLongStateOf(backupPrefs.getLong("last_export",0L)) }
+    SideEffect {
+        (localContext as? android.app.Activity)?.window?.let { window ->
+            androidx.core.view.WindowCompat.getInsetsController(window,window.decorView).apply {
+                isAppearanceLightStatusBars = appearance.light
+                isAppearanceLightNavigationBars = appearance.light
+            }
+            window.statusBarColor = colors.background.toArgb()
+            window.navigationBarColor = colors.background.toArgb()
+        }
+    }
     var automationRevision by remember { mutableIntStateOf(0) }
     var automaticStartSaving by remember { mutableStateOf(false) }
     val personPrefs = localContext.getSharedPreferences("smennik_selected_person",0)
@@ -179,7 +192,11 @@ fun SmennikApp(
     ) { uri ->
         if (uri != null) scope.launch {
             onExportBackup(uri).fold(
-                onSuccess = { snackbarHostState.showSnackbar("Резервная копия сохранена.") },
+                onSuccess = {
+                    lastExport = System.currentTimeMillis()
+                    backupPrefs.edit().putLong("last_export",lastExport).apply()
+                    snackbarHostState.showSnackbar("Резервная копия сохранена.")
+                },
                 onFailure = { snackbarHostState.showSnackbar("Не удалось сохранить копию: ${it.message ?: "ошибка файла"}") }
             )
         }
@@ -346,6 +363,7 @@ fun SmennikApp(
                     )
                     route == AppRoute.PROFILE -> PremiumSettingsScreen(
                         isBusy = state.isBusy || automaticStartSaving || paydaySaving,
+                        lastExport = lastExport,
                         appearance = appearance,
                         onAppearanceChange = { value -> appearance = value; saveAppearance(localContext,value) },
                         paydayEnabled = paydayEnabled,
